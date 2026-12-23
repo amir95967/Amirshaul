@@ -13,4 +13,4 @@ export function cleanName(v) {
 }
 
 // Names Amir asked to take off the table.
-export const HIDDEN = [];
+export const HIDDEN = ['בדיקה'];

@@ -42,7 +42,6 @@ let slowmo = 1;
 const asked = new URLSearchParams(location.search).get('q');
 const guess = () => {
   if (asked) return Math.min(2, Math.max(0, Number(asked)));
-  if (saved.level >= 0) return saved.level;
   if ((navigator.deviceMemory || 8) < 4) return 0;
   return touch.matches ? 1 : 2;
 };
@@ -588,25 +587,64 @@ let ratio = 1;
 function loop(now) {
   raf = 0;
   if (mode === 'paused' || mode === 'win' || document.hidden) return;
-  const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+  const took = Math.min(250, now - last || 16);
+  const dt = Math.min(0.05, took / 1000);
   last = now;
   tick(dt);
   draw();
   // One upload or a few milliseconds of building, never both.
   if (!prep()) world.work(level === 2 ? 4 : 3);
   // Slower devices get a lighter picture instead of a stutter.
-  slow = dt > 0.0225 ? slow + 1 : Math.max(0, slow - 0.6);
-  if (slow > 36) lighten();
+  pace(took);
   wake();
 }
 function wake() { if (!raf && !api.still) raf = requestAnimationFrame(loop); }
 
-// First fewer pixels, then no lens effects, then softer shadows, then none.
-function lighten() {
-  slow = 0;
-  if (scale > 0.72) scale *= 0.84;
-  else if (lens) { lens.dispose(); lens = null; scale = 0.9; level = 0; saved.level = 0; save(); } else if (sky.sun.castShadow && scale <= 0.72) { sky.sun.castShadow = false; } else return;
+// Some browsers draw 30 pictures a second by choice, to save power. Only what is slower than that counts as slow.
+let beat = 16.7;
+function pulse() {
+  const t = [];
+  let before = 0;
+  const f = (now) => {
+    if (before) t.push(now - before);
+    before = now;
+    if (t.length < 50) { requestAnimationFrame(f); return; }
+    t.sort((a, b) => a - b);
+    beat = Math.min(34, Math.max(6, t[12]));
+  };
+  requestAnimationFrame(f);
+}
+
+// Steps down one at a time: fewer pixels, no glow, fewer still. A step that does not help is taken back.
+const STEPS_DOWN = [[1, false], [0.84, false], [0.84, true], [0.7, true], [0.58, true]];
+let rung = 0;
+let mean = 16;
+let trial = null;
+let settled = false;
+function setRung(n) {
+  rung = n;
+  const [s, lite] = STEPS_DOWN[n];
+  scale = s;
+  if (lens && !!lens.lite !== lite) lens.simple(lite);
   size();
+}
+function pace(ms) {
+  mean += (ms - mean) * 0.05;
+  if (settled) return;
+  if (trial) {
+    trial.n += 1;
+    if (trial.n < 75) return;
+    const { mean: was, from, last: end } = trial;
+    trial = null;
+    if (mean > was * (end ? 0.85 : 0.94)) {
+      // Not the picture's fault, or a step too small to tell: one try all the way down settles it.
+      if (end) { setRung(from); settled = true; } else { trial = { mean: was, from, last: true, n: 0 }; setRung(STEPS_DOWN.length - 1); }
+      return;
+    }
+    if (end) { settled = true; return; }
+  }
+  slow = ms > Math.max(21, beat * 1.3) ? slow + 1 : Math.max(0, slow - 0.6);
+  if (slow > 36 && rung < STEPS_DOWN.length - 1) { slow = 0; trial = { mean, from: rung, n: 0 }; setRung(rung + 1); }
 }
 let scale = 1;
 function size() {
@@ -694,6 +732,7 @@ function rehearse() {
 }
 
 async function boot() {
+  pulse();
   level = guess();
   try {
     gl = new THREE.WebGLRenderer({ canvas: view, antialias: level === 0, powerPreference: 'high-performance', stencil: false });
@@ -764,7 +803,7 @@ async function boot() {
   $('#friends').disabled = false;
   button.disabled = false;
   button.textContent = 'מתחילים לרוץ';
-  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, info: () => gl.info, sound, social, rivals, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
+  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, info: () => gl.info, pace: () => ({ beat, mean, rung, settled, scale, ratio }), sound, social, rivals, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
   last = performance.now();
   tick(0.016);
   draw();

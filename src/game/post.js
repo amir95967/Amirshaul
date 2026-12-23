@@ -8,6 +8,7 @@ const u = (v) => ({ value: v });
 export class Lens {
   constructor(gl, samples = 4) {
     this.gl = gl;
+    this.samples = samples;
     const o = { type: THREE.HalfFloatType, depthBuffer: false };
     this.main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
     this.mips = Array.from({ length: 5 }, () => new THREE.WebGLRenderTarget(4, 4, o));
@@ -54,22 +55,31 @@ export class Lens {
     gl.render(scene, camera);
     gl.autoClear = false;
     let src = main;
-    mips.forEach((m, i) => {
+    if (!this.lite) mips.forEach((m, i) => {
       down.uniforms.t.value = src.texture;
       down.uniforms.px.value.set(1 / src.width, 1 / src.height);
       down.uniforms.cut.value = i ? 0 : 1.15;
       this.run(down, m);
       src = m;
     });
-    for (let i = mips.length - 1; i > 0; i -= 1) {
+    for (let i = this.lite ? 0 : mips.length - 1; i > 0; i -= 1) {
       up.uniforms.t.value = mips[i].texture;
       up.uniforms.px.value.set(1 / mips[i].width, 1 / mips[i].height);
       this.run(up, mips[i - 1]);
     }
     out.uniforms.t.value = main.texture;
     out.uniforms.glow.value = mips[0].texture;
+    out.uniforms.power.value = this.lite ? 0 : 0.09;
     this.run(out, null);
     gl.autoClear = auto;
+  }
+
+  // Same picture without the glow and with rougher edges: cheaper, and nothing has to be prepared again.
+  simple(on) {
+    this.lite = on;
+    const { width, height } = this.main;
+    this.main.dispose();
+    this.main = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: on ? 0 : this.samples });
   }
 
   dispose() { this.main.dispose(); this.mips.forEach((m) => m.dispose()); }
