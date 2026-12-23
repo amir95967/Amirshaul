@@ -15,6 +15,14 @@
       "destination": "/app.html"
     },
     {
+      "source": "/game",
+      "destination": "/game.html"
+    },
+    {
+      "source": "/game/",
+      "destination": "/game.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/home.html"
     }
