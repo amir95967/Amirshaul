@@ -1,6 +1,12 @@
-html, body, #root {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  min-height: 100vh;
-}
+@font-face { font-family: NSH; src: url(/fonts/hebrew.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62.5% 100%; font-display: swap; unicode-range: U+0307-0308, U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
+@font-face { font-family: NSH; src: url(/fonts/latin.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62.5% 100%; font-display: swap; unicode-range: U+0000-00FF, U+2011-2027, U+2030-205E, U+2122; }
+
+/* Same palette and type as www.amirshaul.online */
+:root { color-scheme: light; --y: #ffc926; --ink: #151515; --steel: #dde0de; --w: #fff; --bad: #a8160f; }
+*, ::before, ::after { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-block: 110px 40px; }
+body { margin: 0; background: var(--steel); color: var(--ink); font: 400 18px/1.55 NSH, "Noto Sans Hebrew", Arial, sans-serif; overflow-x: clip; -webkit-font-smoothing: antialiased; }
+h1, h2, p, fieldset, legend { margin: 0; padding: 0; border: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }

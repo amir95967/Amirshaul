@@ -1,26 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import './scrollcraft/scrollcraft.css';
-import './scrollcraft/scrollcraft.js';
+import Cable from './Cable.jsx';
 import './form.css';
 
 const ACCESS_KEY = 'dd1f530c-bc5a-4c6b-b854-4ef0aae30d00';
 const SITE_URL = 'https://www.amirshaul.online';
 const LINKEDIN_URL = 'https://www.linkedin.com/in/amir-shaul/';
 
+// `value` is what arrives in the email, so it stays exactly as it was.
 const TOPICS = [
-  { value: 'הצעת משרה (IT / SysAdmin)', label: 'הצעת משרה', hint: 'IT / SysAdmin' },
-  { value: 'פניית מגייס/ת (Recruitment)', label: 'פניית מגייס/ת', hint: 'Recruitment' },
-  { value: 'ייעוץ תשתיות וענן (AWS / M365)', label: 'ייעוץ תשתיות וענן', hint: 'AWS / M365' },
-  { value: 'אחר', label: 'נושא אחר', hint: 'Other' },
+  { value: 'הצעת משרה (IT / SysAdmin)', label: 'הצעת משרה' },
+  { value: 'פניית מגייס/ת (Recruitment)', label: 'פנייה ממגייסים' },
+  { value: 'ייעוץ תשתיות וענן (AWS / M365)', label: 'ייעוץ תשתיות וענן' },
+  { value: 'אחר', label: 'נושא אחר' },
 ];
 
-// The trace: one segment per required field, from the sender to Amir.
-const HOPS = [
-  { key: 'name', label: 'שם' },
-  { key: 'email', label: 'אימייל' },
-  { key: 'topic', label: 'נושא' },
-  { key: 'message', label: 'הודעה' },
-];
+const FIELDS = ['name', 'email', 'topic', 'message'];
+const NOTHING_DONE = { name: false, email: false, topic: false, message: false };
 
 function readDone(form) {
   const el = form.elements;
@@ -32,47 +27,97 @@ function readDone(form) {
   };
 }
 
+function findErrors(form) {
+  const el = form.elements;
+  const errors = {};
+  if (!el.name.value.trim()) errors.name = 'חסר שם, כדי שאדע למי לחזור.';
+  if (!el.email.value.trim()) errors.email = 'חסרה כתובת אימייל, לשם אשלח את התשובה.';
+  else if (!el.email.validity.valid) errors.email = 'הכתובת לא נראית תקינה. למשל name@company.com';
+  if (![...el.topic].some((r) => r.checked)) errors.topic = 'בחרו נושא אחד.';
+  if (!el.message.value.trim()) errors.message = 'כתבו כמה מילים על הפנייה.';
+  return errors;
+}
+
+function Port({ on }) {
+  return (
+    <svg className={`port${on ? ' is-on' : ''}`} data-port viewBox="0 0 74 66" aria-hidden="true">
+      <rect x="2" y="2" width="70" height="62" rx="6" className="port-face" />
+      <rect className="led" x="9" y="8" width="11" height="6" rx="1.5" />
+      <rect className="led" x="54" y="8" width="11" height="6" rx="1.5" />
+      <path d="M11 20h52v28H51v8H23v-8H11z" className="port-hole" />
+      <g className="port-plug">
+        <path d="M17 0h40v44H17z" fill="#fff" />
+        <path d="M28 0h18v30H28z" fill="#DDE0DE" />
+      </g>
+    </svg>
+  );
+}
+
+const ErrorText = ({ id, children }) => (children ? <p className="err" id={id}>{children}</p> : null);
+
 export default function App() {
   const [status, setStatus] = useState({ text: '', tone: '' });
-  const [done, setDone] = useState({ name: false, email: false, topic: false, message: false });
-  const [sent, setSent] = useState(false);
+  const [done, setDone] = useState(NOTHING_DONE);
+  const [errors, setErrors] = useState({});
   const [sending, setSending] = useState(false);
-  const rootRef = useRef(null);
+  const [sent, setSent] = useState(false);
+  const [origin, setOrigin] = useState('50% 80%');
+  const sheetRef = useRef(null);
+  const formRef = useRef(null);
+  const thanksRef = useRef(null);
 
   useEffect(() => {
-    document.documentElement.classList.add('pf');
-
     // hCaptcha widget, served through Web3Forms
     const script = document.createElement('script');
     script.src = 'https://web3forms.com/client/script.js';
     script.async = true;
     script.defer = true;
     document.body.appendChild(script);
-
-    const sc = window.ScrollCraft.mount(rootRef.current);
-    return () => {
-      sc.destroy();
-      if (document.body.contains(script)) document.body.removeChild(script);
-    };
+    return () => { if (document.body.contains(script)) document.body.removeChild(script); };
   }, []);
 
+  useEffect(() => {
+    document.documentElement.classList.toggle('is-sent', sent);
+    if (sent) thanksRef.current?.focus({ preventScroll: true });
+  }, [sent]);
+
   const handleInput = (e) => {
-    setDone(readDone(e.currentTarget));
-    if (sent) setSent(false);
+    const form = e.currentTarget;
+    setDone(readDone(form));
+    if (status.tone === 'warn' && !Object.keys(findErrors(form)).length) setStatus({ text: '', tone: '' });
+    // Clear a message as soon as its field is fixed; never add new ones while typing.
+    setErrors((prev) => {
+      if (!Object.keys(prev).length) return prev;
+      const now = findErrors(form);
+      return Object.fromEntries(Object.entries(prev).filter(([k]) => now[k]).map(([k]) => [k, now[k]]));
+    });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (sending) return;
     const form = e.target;
 
-    const captchaResponse = form.querySelector('[name="h-captcha-response"]')?.value;
-    if (!captchaResponse) {
-      setStatus({ text: 'אנא אמת/י שאינך רובוט.', tone: 'warn' });
+    const found = findErrors(form);
+    setErrors(found);
+    const first = FIELDS.find((k) => found[k]);
+    if (first) {
+      setStatus({ text: 'חסרים כמה פרטים. סימנתי אותם למעלה.', tone: 'warn' });
+      const el = first === 'topic' ? form.elements.topic[0] : form.elements[first];
+      el.focus();
       return;
     }
 
+    const captchaResponse = form.querySelector('[name="h-captcha-response"]')?.value;
+    if (!captchaResponse) {
+      setStatus({ text: 'סמנו את תיבת האימות ואז שלחו שוב.', tone: 'warn' });
+      return;
+    }
+
+    const btn = form.querySelector('[data-send]').getBoundingClientRect();
+    setOrigin(`${btn.left + btn.width / 2}px ${btn.top + btn.height / 2}px`);
     setSending(true);
-    setStatus({ text: 'שולח פרטים...', tone: '' });
+    setStatus({ text: 'שולח את ההודעה...', tone: '' });
     const formData = new FormData(form);
     formData.append('access_key', ACCESS_KEY);
     formData.append('subject', 'פנייה חדשה מאתר הפורטפוליו: ' + formData.get('name') + ' (' + formData.get('topic') + ')');
@@ -81,136 +126,141 @@ export default function App() {
       const response = await fetch('https://api.web3forms.com/submit', { method: 'POST', body: formData });
       const data = await response.json();
       if (data.success) {
-        setStatus({ text: 'הפנייה התקבלה בהצלחה! אחזור אליך בהקדם.', tone: 'ok' });
+        setStatus({ text: '', tone: '' });
         setSent(true);
         form.reset();
-        setDone({ name: false, email: false, topic: false, message: false });
-        if (window.hcaptcha) window.hcaptcha.reset();
+        setDone(NOTHING_DONE);
       } else {
-        setStatus({ text: 'משהו השתבש, נסה שוב.', tone: 'warn' });
+        setStatus({ text: 'ההודעה לא נשלחה. מה שכתבתם נשמר כאן, נסו לשלוח שוב.', tone: 'warn' });
       }
     } catch {
-      setStatus({ text: 'שגיאת רשת, אנא נסה שוב.', tone: 'warn' });
+      setStatus({ text: 'אין חיבור לרשת. מה שכתבתם נשמר כאן, נסו לשלוח שוב.', tone: 'warn' });
     } finally {
+      if (window.hcaptcha) { try { window.hcaptcha.reset(); } catch { /* widget not ready */ } }
       setSending(false);
     }
   };
 
-  const count = HOPS.filter((h) => done[h.key]).length;
-  const ready = count === HOPS.length;
+  const writeAnother = () => {
+    setSent(false);
+    requestAnimationFrame(() => formRef.current?.elements.name.focus());
+  };
+
+  const firstEmpty = FIELDS.findIndex((k) => !done[k]);
+  const step = firstEmpty === -1 ? FIELDS.length : firstEmpty;
+  const field = (k) => ({
+    'aria-invalid': errors[k] ? true : undefined,
+    'aria-describedby': errors[k] ? `err-${k}` : undefined,
+  });
+  const compactCaptcha = typeof window !== 'undefined' && window.matchMedia('(max-width: 389px)').matches;
 
   return (
-    <div className={`f-root${sent ? ' is-sent' : ''}${ready ? ' is-ready' : ''}`} ref={rootRef} dir="rtl" lang="he">
-      <div className="sc-grain" aria-hidden="true" />
-      <div className="pf-frame" aria-hidden="true" />
+    <>
+      <div className="page" inert={sent}>
+        <nav aria-label="ניווט ראשי">
+          <a href={SITE_URL}>אמיר שאול</a>
+          <a className="wide-only" href={LINKEDIN_URL} target="_blank" rel="noreferrer">LinkedIn</a>
+          <a href={SITE_URL}>חזרה לאתר</a>
+        </nav>
 
-      <nav className="pf-tb" aria-label="ניווט ראשי">
-        <a className="pf-tb__mark" href={SITE_URL} aria-label="אמיר שאול, לאתר הראשי">AS</a>
-        <div className="pf-tb__who">
-          <strong>אמיר שאול</strong>
-          <span dir="ltr">IT System Engineer</span>
-        </div>
-        <div className="pf-tb__sheet">
-          <span>גיליון</span>
-          <strong>פתיחת קריאה</strong>
-        </div>
-        <a className="pf-tb__link" href={LINKEDIN_URL} target="_blank" rel="noreferrer">LinkedIn</a>
-        <a className="pf-tb__back" href={SITE_URL}>לאתר הראשי</a>
-      </nav>
-
-      <main className="f-main">
-        <header className="f-head" data-sc-in data-sc-stagger="70">
-          <p className="pf-eyebrow" dir="ltr">Service request · Direct line</p>
-          <h1>פתיחת קריאה.</h1>
-          <p className="f-lede">
-            מעוניינים להציע משרה, לתאם שיחת היכרות או לבחון התאמה מקצועית? מלאו את הפרטים, וההודעה מגיעה ישירות אליי.
-          </p>
+        <header className="intro">
+          <h1><span>דברו</span> <span>איתי.</span></h1>
+          <p>הצעת משרה, שיחת היכרות או ייעוץ: ההודעה מגיעה ישירות אליי.</p>
+          <img src="/amir.webp" width="858" height="905" alt="אמיר שאול" />
         </header>
 
-        <div className="f-body">
-          <form className="f-sheet" onSubmit={handleSubmit} onInput={handleInput} onChange={handleInput} data-sc-in>
-            <div className="f-row">
-              <label className="f-field">
-                <span>שם מלא או שם הארגון</span>
-                <input type="text" name="name" required autoComplete="name" />
-              </label>
-              <label className="f-field">
-                <span>אימייל</span>
-                <input type="email" name="email" required dir="ltr" autoComplete="email" placeholder="name@company.com" />
-              </label>
+        <main className="side" ref={sheetRef}>
+          <Cable boxRef={sheetRef} step={step} plugged={sending || sent} />
+          <form ref={formRef} onSubmit={handleSubmit} onInput={handleInput} noValidate>
+            <div className="row">
+              <Port on={done.name} />
+              <div className="fld">
+                <label htmlFor="name">שם מלא או שם הארגון</label>
+                <input id="name" type="text" name="name" required autoComplete="name" {...field('name')} />
+                <ErrorText id="err-name">{errors.name}</ErrorText>
+              </div>
             </div>
 
-            <label className="f-field f-field--half">
-              <span>טלפון <em>(לא חובה)</em></span>
-              <input type="tel" name="phone" dir="ltr" autoComplete="tel" />
-            </label>
-
-            <fieldset className="f-topics">
-              <legend>נושא הפנייה</legend>
-              <div className="f-topics__grid">
-                {TOPICS.map((t) => (
-                  <label key={t.value} className="f-topic">
-                    <input type="radio" name="topic" value={t.value} required />
-                    <span className="f-topic__box">
-                      <strong>{t.label}</strong>
-                      <span dir="ltr">{t.hint}</span>
-                    </span>
-                  </label>
-                ))}
+            <div className="row">
+              <Port on={done.email} />
+              <div className="fld">
+                <label htmlFor="email">אימייל</label>
+                <input id="email" type="email" name="email" required dir="ltr" inputMode="email" autoComplete="email" placeholder="name@company.com" {...field('email')} />
+                <ErrorText id="err-email">{errors.email}</ErrorText>
               </div>
-            </fieldset>
+            </div>
 
-            <label className="f-field">
-              <span>תוכן הפנייה</span>
-              <textarea name="message" required rows="5" placeholder="פירוט לגבי המשרה, התפקיד או תוכן הפנייה" />
-            </label>
+            <div className="row">
+              <span />
+              <div className="fld">
+                <label htmlFor="phone">טלפון <small>(לא חובה)</small></label>
+                <input id="phone" type="tel" name="phone" dir="ltr" inputMode="tel" autoComplete="tel" />
+              </div>
+            </div>
 
-            <div className="h-captcha f-captcha" data-captcha="true" data-theme="dark" />
+            <div className="row">
+              <Port on={done.topic} />
+              <fieldset className="fld" {...field('topic')}>
+                <legend>על מה נדבר?</legend>
+                <div className="topics">
+                  {TOPICS.map((t) => (
+                    <label key={t.value}>
+                      <input type="radio" name="topic" value={t.value} required />
+                      <span>{t.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <ErrorText id="err-topic">{errors.topic}</ErrorText>
+              </fieldset>
+            </div>
 
-            <div className="f-submit">
-              <button type="submit" className="pf-btn pf-btn--big" disabled={sending}>
-                {sending ? 'שולח...' : 'שליחת פנייה'}
-              </button>
-              <p className={`f-status f-status--${status.tone || 'idle'}`} role="status" aria-live="polite">{status.text}</p>
+            <div className="row">
+              <Port on={done.message} />
+              <div className="fld">
+                <label htmlFor="message">ההודעה שלכם</label>
+                <textarea id="message" name="message" required rows="5" placeholder="פרטים על המשרה, התפקיד או השאלה" {...field('message')} />
+                <ErrorText id="err-message">{errors.message}</ErrorText>
+              </div>
+            </div>
+
+            <div className="row">
+              <span />
+              <div className="fld">
+                <div className="h-captcha captcha" data-captcha="true" data-lang="he" data-theme="light" data-size={compactCaptcha ? 'compact' : 'normal'} />
+              </div>
+            </div>
+
+            <div className="row">
+              <span />
+              <div className="fld">
+                <button type="submit" data-send disabled={sending} className={step === FIELDS.length ? 'is-ready' : ''}>
+                  {sending ? 'שולח...' : 'שליחת ההודעה'}
+                </button>
+                <p className={`status ${status.tone}`} role="status" aria-live="polite">{status.text}</p>
+              </div>
             </div>
           </form>
 
-          {/* Signature move: the request is routed hop by hop as the fields are filled. */}
-          <aside className="f-trace" aria-label={`התקדמות הפנייה: ${count} מתוך ${HOPS.length}`} data-sc-in>
-            <p className="f-trace__title" dir="ltr">traceroute amirshaul.online</p>
-            <ol>
-              <li className="f-hop f-hop--end is-on">
-                <span className="f-hop__node" aria-hidden="true" />
-                <span className="f-hop__label">את/ה</span>
-              </li>
-              {HOPS.map((h, i) => (
-                <li key={h.key} className={`f-hop${done[h.key] || sent ? ' is-on' : ''}`} style={{ '--i': i }}>
-                  <span className="f-hop__wire" aria-hidden="true" />
-                  <span className="f-hop__node" aria-hidden="true" />
-                  <span className="f-hop__label">
-                    {h.label}
-                    <span className="f-hop__ok">{done[h.key] || sent ? 'OK' : '…'}</span>
-                  </span>
-                </li>
-              ))}
-              <li className={`f-hop f-hop--amir${sent ? ' is-on' : ''}`}>
-                <span className="f-hop__wire" aria-hidden="true" />
-                <span className="f-hop__face" aria-hidden="true"><img src="/amir-cut.webp" width="720" height="760" alt="" /></span>
-                <span className="f-hop__label">
-                  אמיר שאול
-                  <span className="f-hop__ok">{sent ? 'התקבל' : ready ? 'מוכן לשליחה' : 'ממתין'}</span>
-                </span>
-              </li>
-            </ol>
-          </aside>
-        </div>
-      </main>
+          <footer>
+            <span>© 2026 אמיר שאול</span>
+            <a href={LINKEDIN_URL} target="_blank" rel="noreferrer">LinkedIn</a>
+          </footer>
+        </main>
+      </div>
 
-      <footer className="pf-foot f-foot">
-        <span>© 2026 אמיר שאול</span>
-        <a href={SITE_URL}>amirshaul.online</a>
-        <span className="pf-foot__ok"><span className="pf-dot" aria-hidden="true" /> כל המערכות פועלות</span>
-      </footer>
-    </div>
+      {sent && (
+        <section className="thanks" style={{ '--o': origin }} aria-labelledby="thanks-title">
+          <div className="thanks-text">
+            <h2 id="thanks-title" ref={thanksRef} tabIndex={-1}>קיבלתי!</h2>
+            <p>ההודעה הגיעה אליי, ואחזור אליכם בהקדם.</p>
+            <div className="acts">
+              <a className="btn" href={SITE_URL}>חזרה לאתר</a>
+              <button type="button" className="again" onClick={writeAnother}>שליחת הודעה נוספת</button>
+            </div>
+          </div>
+          <img src="/amir.webp" width="858" height="905" alt="" />
+        </section>
+      )}
+    </>
   );
 }
