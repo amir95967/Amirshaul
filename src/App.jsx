@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Lock, 
   Terminal, 
@@ -23,8 +23,6 @@ import {
   KeyRound,
   Filter
 } from 'lucide-react';
-
-const Portfolio = lazy(() => import('./Portfolio.jsx'));
 
 const SUPABASE_URL = "https://zlfywwidgafrkttixzez.supabase.co";
 const SUPABASE_KEY = "sb_publishable_M2omv18OIuF5ulkLbDhh7g_P1m1OLgU";
@@ -1635,9 +1633,7 @@ export default function App() {
   }
 
   // ================= MAIN PORTFOLIO SITE =================
-  return (
-    <Suspense fallback={null}>
-      <Portfolio />
-    </Suspense>
-  );
+  // The public site is a static page (public/home.html); this app only serves /kali.
+  window.location.replace('/');
+  return null;
 }

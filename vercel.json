@@ -1,5 +1,22 @@
 {
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": ".*kali.*"
+        }
+      ],
+      "destination": "/app.html"
+    },
+    {
+      "source": "/(.*[kK][aA][lL][iI].*)",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/home.html"
+    }
   ]
 }

@@ -12,6 +12,7 @@ Amir Shaul is a professional IT System Engineer and System Administrator based i
 - **Cloud & Identity:** AWS Cloud Infrastructure, Microsoft Entra ID, Single Sign-On (SSO), MFA, Identity & Access Management (IAM).
 - **Enterprise Messaging:** Microsoft 365, Exchange Server Administration, Hybrid Deployments.
 - **Directory & Virtualization:** Active Directory, Group Policy (GPO), Terminal Servers / Remote Desktop Services (RDS).
+- **AI Tools:** Claude, ChatGPT, Gemini, Microsoft Copilot, Grok, Muse, Instinct, Dots, Perplexity, DeepSeek, Mistral.
 - **Automation & Security:** PowerShell scripting, AI-driven IT workflows, Endpoint Security, Network Administration.
 
 ## Contact & Links
