@@ -1,175 +1,191 @@
-// A private room for 2 to 4 friends. The phones talk to each other directly; whoever opened the room keeps order.
+// A private room for 2 to 4 friends. Nobody owns it: everyone says who they are and what they do,
+// and everyone works out the same list, the same start and the same table from that.
+import { Bus } from './bus.js';
 import { cleanName } from './names.js';
 
-const PREFIX = 'amirshaul-race-';
 const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no letters that look alike
-export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => ABC[n % ABC.length]).join('');
-export const readCode = (v) => { const s = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return s.length === 6 ? s : ''; };
+// The first digit of the code is how many may play.
+export const newCode = (size) => size + Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) => ABC[n % ABC.length]).join('');
+export const readCode = (v) => { const s = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return /^[234][A-Z0-9]{5}$/.test(s) ? s : ''; };
 
+const HERE = 4500; // heard from in this time: looking at the game now
+const KNOWN = 150000; // heard from in this time: still counts as being in the room
+const LOST = 14000; // silent for this long in a race: out of it
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
-// Where a runner is: piece of road, distance, sideways, height, sliding, state, how far in the story, speed.
 const STATES = ['run', 'caught', 'fell', 'wall', 'win'];
-export const pack = (r) => [r.seg.id, +r.d.toFixed(2), +r.x.toFixed(2), +r.y.toFixed(2), r.slide > 0 ? 1 : 0, STATES.indexOf(r.state), +r.progress.toFixed(3), +r.speed.toFixed(1), Math.max(-1, Math.min(1, Math.round(r.vy / 8)))];
-export const unpack = (a) => (Array.isArray(a) && a.length === 9 ? { seg: Math.round(num(a[0], 0, 400)), d: num(a[1], -10, 400), x: num(a[2], -4, 4), y: num(a[3], 0, 4), slide: a[4] === 1, state: STATES[num(Math.round(a[5]), 0, 4)], progress: num(a[6], 0, 5), speed: num(a[7], 0, 40), vy: num(a[8], -1, 1) * 8 } : null);
-
-const LOCAL = import.meta.env.DEV && new URLSearchParams(location.search).get('peer');
-const options = LOCAL ? { host: LOCAL.split(':')[0], port: Number(LOCAL.split(':')[1]), path: '/', secure: false } : {};
+// Where a runner is: piece of road, distance, sideways, height, sliding, state, how far in the story, speed.
+const pack = (r) => [r.seg.id, +r.d.toFixed(2), +r.x.toFixed(2), +r.y.toFixed(2), r.slide > 0 ? 1 : 0, STATES.indexOf(r.state), +r.progress.toFixed(3), +r.speed.toFixed(1), Math.max(-1, Math.min(1, Math.round(r.vy / 8)))];
+const unpack = (a) => (Array.isArray(a) && a.length === 9 ? { seg: Math.round(num(a[0], 0, 400)), d: num(a[1], -10, 400), x: num(a[2], -4, 4), y: num(a[3], 0, 4), slide: a[4] === 1, state: STATES[num(Math.round(a[5]), 0, 4)], progress: num(a[6], 0, 5), speed: num(a[7], 0, 40), vy: num(a[8], -1, 1) * 8 } : null);
 
 export class Room {
-  // on: { players, go, moves, table, closed }
-  constructor(on) { this.on = on; this.links = new Map(); this.players = []; this.me = 0; this.size = 4; this.host = false; this.table = []; this.open = true; }
+  // on: { change, go(seed, wait), moves, closed(why) }
+  constructor(on) { this.on = on; this.folk = new Map(); this.round = 0; this.race = null; this.wins = 0; this.open = true; }
 
-  async peer(id) {
-    const { Peer } = await import('peerjs');
-    return new Promise((ok, no) => {
-      const p = id ? new Peer(id, { debug: 0, ...options }) : new Peer({ debug: 0, ...options });
-      const wait = setTimeout(() => { p.destroy(); no(new Error('slow')); }, 15000);
-      p.on('open', () => { clearTimeout(wait); ok(p); });
-      p.on('error', (e) => { clearTimeout(wait); this.trouble?.(e); no(e); });
-    });
-  }
-
-  async create(name, size) {
-    this.host = true;
-    this.size = size;
-    for (let go = 0; !this.p; go += 1) {
-      this.code = newCode();
-      try { this.p = await this.peer(PREFIX + this.code); } catch (e) { if (e.type !== 'unavailable-id' || go > 3) throw e; }
-    }
-    this.players = [{ i: 0, name, wins: 0 }];
-    this.p.on('connection', (c) => this.guest(c));
-    // The meeting point may drop the line; those already inside are not affected.
-    this.p.on('disconnected', () => { if (this.open) setTimeout(() => { try { this.p.reconnect(); } catch { /* closed */ } }, 1500); });
-    this.on.players(this);
-    return this.code;
-  }
-
-  guest(c) {
-    let i = 0;
-    const late = setTimeout(() => { if (!i) c.close(); }, 9000);
-    let count = 0;
-    let second = 0;
-    c.on('data', (m) => {
-      // A runner sends about ten messages a second; a flood is cut off.
-      const now = Math.floor(Date.now() / 1000);
-      if (now !== second) { second = now; count = 0; }
-      count += 1;
-      if (count > 40 || !m || typeof m !== 'object') return;
-      if (m.t === 'hi' && !i) {
-        const free = [1, 2, 3].find((n) => n < this.size && !this.players.some((p) => p.i === n));
-        if (!free || this.running) { c.send({ t: 'no', why: this.running ? 'running' : 'full' }); setTimeout(() => c.close(), 400); return; }
-        clearTimeout(late);
-        i = free;
-        this.links.set(i, c);
-        this.players.push({ i, name: this.unique(cleanName(m.name) || `אורח ${i}`), wins: 0 });
-        this.tell();
-      } else if (i && m.t === 'at') {
-        const s = unpack(m.s);
-        if (s) { this.spots[i] = m.s; this.on.moves({ [i]: s }); }
-      } else if (i && m.t === 'end') this.finish(i, m.time);
-    });
-    const gone = () => {
-      clearTimeout(late);
-      if (!i || this.links.get(i) !== c) return;
-      this.links.delete(i);
-      this.players = this.players.filter((p) => p.i !== i);
-      delete this.spots[i];
-      this.tell();
-      if (this.running) this.settle();
-    };
-    c.on('close', gone);
-    c.on('error', gone);
-    c.on('iceStateChanged', (s) => { if (s === 'failed' || s === 'closed') gone(); });
-  }
-
-  spots = {};
-
-  unique(name) { let n = name; for (let k = 2; this.players.some((p) => p.name === n); k += 1) n = `${name.slice(0, 11)} ${k}`; return n; }
-
-  send(m) { for (const c of this.links.values()) if (c.open) c.send(m); }
-
-  tell() {
-    for (const [i, c] of this.links) if (c.open) c.send({ t: 'room', size: this.size, you: i, players: this.players });
-    this.on.players(this);
-  }
-
-  async join(name, code) {
+  // me: what this browser tab already was in the room, if it had to load again
+  async enter(name, code, me = {}) {
     this.code = code;
-    this.p = await this.peer();
-    return new Promise((ok, no) => {
-      const c = this.p.connect(PREFIX + code, { reliable: true, serialization: 'json' });
-      let inside = false;
-      const fail = (why) => { clearTimeout(wait); if (!inside) { this.close(); no(new Error(why)); } };
-      const wait = setTimeout(() => fail('slow'), 15000);
-      this.trouble = (e) => fail(e.type === 'peer-unavailable' ? 'none' : 'net');
-      c.on('open', () => c.send({ t: 'hi', name }));
-      c.on('data', (m) => {
-        if (!m || typeof m !== 'object') return;
-        if (m.t === 'no') fail(m.why === 'running' ? 'running' : 'full');
-        else if (m.t === 'room' && Array.isArray(m.players)) {
-          this.me = num(m.you, 1, 3);
-          this.size = num(m.size, 2, 4);
-          this.players = m.players.slice(0, 4).map((p) => ({ i: num(p?.i, 0, 3), name: cleanName(p?.name) || 'שחקן', wins: num(p?.wins, 0, 999) }));
-          if (!inside) { inside = true; clearTimeout(wait); ok(code); }
-          this.on.players(this);
-        } else if (m.t === 'go') this.begin(num(Math.round(m.seed), 0, 1e9));
-        else if (m.t === 'all' && m.p && typeof m.p === 'object') {
-          const out = {};
-          for (const k of [0, 1, 2, 3]) if (k !== this.me) { const s = unpack(m.p[k]); if (s) out[k] = s; }
-          this.on.moves(out);
-        } else if (m.t === 'table' && Array.isArray(m.rows)) { this.table = this.rows(m.rows); this.done = !!m.done; if (this.done) this.running = false; this.on.table(this); }
-      });
-      const over = () => { if (inside && this.open) { this.close(); this.on.closed(); } else fail('net'); };
-      c.on('close', over);
-      c.on('error', over);
-      c.on('iceStateChanged', (s) => { if (s === 'failed') over(); });
-      this.links.set(0, c);
+    this.size = Number(code[0]);
+    this.name = name;
+    this.since = me.since || Date.now();
+    this.wins = me.wins || 0;
+    this.bus = new Bus(code, me.id, (k, from, note, age) => this.hear(k, from, note, age), (up) => { this.up = up; if (up) this.hello(); this.on.change(); });
+    this.id = this.bus.id;
+    await this.bus.open();
+    await new Promise((ok, no) => {
+      const t = performance.now();
+      const look = setInterval(() => {
+        if (this.up) { clearInterval(look); ok(); } else if (!this.open || performance.now() - t > 14000) { clearInterval(look); no(new Error('net')); }
+      }, 100);
     });
+    this.hello();
+    this.beat = setInterval(() => this.pulse(), 1000);
+    this.wakeUp = () => { if (!document.hidden) { this.bus.wake(); this.pulse(); } };
+    document.addEventListener('visibilitychange', this.wakeUp);
+    // A moment to hear who is already inside.
+    await new Promise((ok) => { setTimeout(ok, 1600); });
+    if (this.place() >= this.size) throw new Error('full');
   }
 
-  rows(list) { return list.slice(0, 4).map((r) => ({ i: num(r?.i, 0, 3), time: Number.isFinite(r?.time) ? num(r.time, 0, 3600) : null })); }
+  hello() { this.bus.say('h', { n: this.name, s: this.since, w: this.wins, r: this.round, p: this.racing ? 1 : 0, e: this.race?.ends[this.id] ?? null }); }
 
-  /* ---- the race itself ---- */
+  hear(kind, from, note, age = 0) {
+    const now = Date.now() - age * 1000;
+    if (kind === 'b') { const p = this.folk.get(from); if (p) { p.gone = true; p.at = 0; } this.settle(); this.on.change(); return; }
+    if (kind === 'h') {
+      const old = this.folk.get(from);
+      if (!old && this.folk.size > 12) return;
+      const p = { name: cleanName(note.n) || 'שחקן', since: num(note.s, 0, 9e15), wins: num(note.w, 0, 999), round: num(note.r, 0, 9999), busy: note.p === 1, at: now };
+      this.folk.set(from, p);
+      if (this.race && p.round === this.race.r && Number.isFinite(note.e)) this.took(from, note.e);
+      if (!age && (!old || old.gone)) this.hello(); // so that a newcomer hears of us at once
+      this.on.change();
+      return;
+    }
+    const p = this.folk.get(from);
+    if (p) { p.at = now; p.gone = false; }
+    if (note.t === 'at' && this.race && note.r === this.race.r) {
+      const i = this.race.m.indexOf(from);
+      const s = unpack(note.s);
+      if (i >= 0 && s && !(note.q < (p?.q || 0))) { if (p) p.q = note.q; this.on.moves({ [i]: s }); }
+    } else if (note.t === 'end' && this.race && note.r === this.race.r) this.took(from, note.time);
+    else if (note.t === 'go') this.heardGo(from, note);
+  }
+
+  /* ---- who is here ---- */
+  get list() {
+    const now = Date.now();
+    const all = [{ id: this.id, name: this.name, since: this.since, wins: this.wins, here: true }];
+    for (const [id, p] of this.folk) if (!p.gone && now - p.at < KNOWN) all.push({ id, name: p.name, since: p.since, wins: p.wins, here: now - p.at < HERE, busy: p.busy && p.round > (this.race?.r || 0) });
+    return all.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
+  }
+
+  place() { return this.list.findIndex((p) => p.id === this.id); }
+
+  // Numbered 0 to 3: by their place in the race while there is one, by who came first otherwise.
+  get players() {
+    const all = this.list.slice(0, this.size);
+    if (!this.race) return all.map((p, i) => ({ ...p, i }));
+    const out = this.race.m.map((id, i) => { const p = all.find((q) => q.id === id) || this.folk.get(id); return { id, i, name: this.race.names[i], wins: p?.wins || 0, here: id === this.id || !!(p && (p.here ?? (Date.now() - p.at < HERE))), left: !p || !!p.gone }; });
+    let next = out.length;
+    for (const p of all) if (!this.race.m.includes(p.id) && next < 4) { out.push({ ...p, i: next, fresh: true }); next += 1; }
+    return out;
+  }
+
+  get me() { return this.race ? this.race.m.indexOf(this.id) : this.place(); }
+
+  get racing() { return !!this.race && !this.race.done; }
+
+  get ready() { return this.list.slice(0, this.size).filter((p) => p.here && !p.busy); }
+
+  // Somebody else's race is on and we came in the middle.
+  get late() { return !this.racing && this.list.some((p) => p.busy && p.here); }
+
+  /* ---- once a second ---- */
+  pulse() {
+    this.tock = (this.tock || 0) + 1;
+    if (!document.hidden && this.tock % 2 === 0) this.hello();
+    if (!this.race && this.place() >= this.size) { this.close(); this.on.closed('full'); return; }
+    this.settle();
+    // The room is full and everybody is looking: whoever came first starts the race.
+    const all = this.ready;
+    if (!this.race && !this.late && all.length === this.size) { this.full = (this.full || 0) + 1; if (this.full === 3 && all[0].id === this.id) this.start(); } else this.full = 0;
+    this.on.change();
+  }
+
   start() {
-    if (!this.host || this.players.length < 2 || this.running) return;
-    const seed = Math.floor(Math.random() * 1e9);
-    this.send({ t: 'go', seed });
-    this.begin(seed);
+    const all = this.ready;
+    if (this.racing || this.late || all.length < 2) return;
+    const r = Math.max(this.round, ...[...this.folk.values()].map((p) => p.round)) + 1;
+    const go = { t: 'go', r, seed: Math.floor(Math.random() * 1e9), m: all.map((p) => p.id), names: all.map((p) => p.name) };
+    const at = performance.now() + 4000;
+    const tell = () => { if (this.open && this.race?.r === r) this.bus.say('m', { ...go, in: Math.max(0, Math.round(at - performance.now())) }); };
+    this.begin(go, this.id, 4000);
+    tell();
+    setTimeout(tell, 500);
+    setTimeout(tell, 1400);
   }
 
-  begin(seed) { this.running = true; this.done = false; this.table = []; this.spots = {}; clearTimeout(this.last); this.on.go(seed); }
-
-  // Ten times a second: where I am, and from the one who opened the room, where everybody is.
-  at(run) {
-    if (this.host) { this.spots[0] = pack(run); this.send({ t: 'all', p: this.spots }); } else this.send({ t: 'at', s: pack(run) });
+  heardGo(from, n) {
+    const r = num(n.r, 0, 9999);
+    if (!Array.isArray(n.m) || n.m.length < 2 || n.m.length > this.size || !n.m.every((x) => /^[a-f0-9]{8}$/.test(x))) return;
+    // Two people pressed at the same moment: the same one wins on every screen.
+    const same = this.race && r === this.race.r;
+    if (r < this.round || (same && (from === this.race.by || from > this.race.by || this.race.start < performance.now()))) return;
+    this.round = r;
+    if (!n.m.includes(this.id)) { this.on.change(); return; }
+    this.begin({ r, seed: Math.round(num(n.seed, 0, 1e9)), m: n.m, names: n.m.map((_, i) => cleanName(n.names?.[i]) || `שחקן ${i + 1}`) }, from, num(n.in, 0, 6000));
   }
 
-  end(time) { if (this.host) this.finish(0, time); else this.send({ t: 'end', time }); }
+  begin(go, by, wait) {
+    this.round = go.r;
+    this.race = { ...go, by, start: performance.now() + wait, ends: {}, done: false, table: [] };
+    for (const p of this.folk.values()) p.q = 0;
+    this.hello();
+    this.on.go(go.seed, wait);
+  }
 
-  finish(i, time) {
-    if (!this.running || this.table.some((r) => r.i === i) || !Number.isFinite(time)) return;
-    this.table.push({ i, time: num(time, 60, 3600) });
-    this.table.sort((a, b) => a.time - b.time);
-    // The others get a little more time, and then the race is over.
-    if (this.table.length === 1) this.last = setTimeout(() => this.settle(true), 60000);
+  // Ten times a second: where I am.
+  at(run) { if (this.racing) this.bus.say('m', { t: 'at', r: this.race.r, s: pack(run) }); }
+
+  end(time) {
+    if (!this.race) return;
+    this.took(this.id, time);
+    this.bus.say('m', { t: 'end', r: this.race.r, time });
+    this.hello();
+  }
+
+  took(id, time) {
+    const { race } = this;
+    if (race.done || !race.m.includes(id) || race.ends[id] !== undefined || !Number.isFinite(time)) return;
+    race.ends[id] = num(time, 60, 3600);
+    race.first ??= performance.now();
     this.settle();
   }
 
-  settle(force) {
-    if (!this.running || !this.table.length) return;
-    const out = this.players.filter((p) => !this.table.some((r) => r.i === p.i));
-    if (force || !out.length || this.players.length < 2) {
-      clearTimeout(this.last);
-      this.running = false;
-      this.done = true;
-      const first = this.players.find((p) => p.i === this.table[0]?.i);
-      if (first) first.wins += 1;
-      for (const p of out) this.table.push({ i: p.i, time: null });
-      this.tell();
+  settle() {
+    const { race } = this;
+    if (!race || race.done) return;
+    const now = Date.now();
+    const out = (id) => id !== this.id && race.ends[id] === undefined && (() => { const p = this.folk.get(id); return !p || p.gone || now - p.at > LOST; })();
+    const order = race.m.map((id, i) => ({ i, id, time: race.ends[id] ?? null })).sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || a.i - b.i);
+    race.table = order.filter((x) => x.time !== null);
+    if (!race.table.length) return;
+    // Everyone is in, or has left, or a minute and a half has passed since the first came in.
+    if (race.m.every((id) => race.ends[id] !== undefined || out(id)) || performance.now() - race.first > 90000) {
+      race.done = true;
+      race.table = order;
+      if (order[0].id === this.id) this.wins += 1;
+      this.hello();
     }
-    this.send({ t: 'table', rows: this.table, done: this.done });
-    this.on.table(this);
+    this.on.change();
   }
 
-  close() { this.open = false; clearTimeout(this.last); try { this.p?.destroy(); } catch { /* already gone */ } }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    clearInterval(this.beat);
+    document.removeEventListener('visibilitychange', this.wakeUp);
+    if (this.bus?.farewell) this.bus.shout(this.bus.farewell);
+    setTimeout(() => this.bus?.close(), 250);
+  }
 }

@@ -411,8 +411,8 @@ const game = {
   moves(m) { for (const [i, s] of Object.entries(m)) { const r = rivals.get(Number(i)); if (r) { r.to = s; r.age = 0; } } },
   finished: () => !race || race.done,
   halt() { if (race && !race.done) { race.done = true; sound.stop(); show('raced'); } },
-  race(seed) {
-    race = { start: performance.now() + 3600, done: false };
+  race(seed, wait) {
+    race = { start: performance.now() + wait, done: false };
     ticks = 9;
     for (const r of rivals.values()) { r.to = null; r.seg = -1; }
     begin({ seed }, false);
@@ -808,7 +808,7 @@ async function boot() {
   tick(0.016);
   draw();
   document.body.classList.add('ready');
-  if (social.code) social.openRoom();
+  social.arrive();
   wake();
 }
 boot();

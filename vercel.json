@@ -37,5 +37,16 @@
         }
       ]
     }
-  ]
+  ],
+  "regions": [
+    "fra1"
+  ],
+  "functions": {
+    "api/room.js": {
+      "maxDuration": 300
+    },
+    "api/scores.js": {
+      "maxDuration": 15
+    }
+  }
 }
