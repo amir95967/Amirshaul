@@ -1,6 +1,7 @@
 // Amir himself, the people along the way, and how a body runs, jumps, slides and falls.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { breathe, FILES } from './mats.js';
 
@@ -226,8 +227,8 @@ export class Runner {
   async outfit(id) {
     if (this.looks.has(id)) return this.looks.get(id);
     const job = (async () => {
-      const [g, h, moves] = await Promise.all([loader.loadAsync(`${FILES}amir-${id}.glb`), fetchModel('amir-head'), fetchModel('move-male')]);
-      const root = g.scene;
+      const [g, h, moves] = await Promise.all([fetchModel(`amir-${id}`), fetchModel('amir-head'), fetchModel('move-male')]);
+      const root = clone(g.scene);
       const bones = {};
       root.traverse((o) => { if (/^Bip01/.test(o.name)) bones[o.name] = o; });
       for (const m of headless(root)) { m.material = finish(m.material); if (this.tint) m.material.color.set(this.tint); this.trim(m); }

@@ -25,10 +25,11 @@
       <button id="pause" type="button" aria-label="הפסקה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M17 5v14" /></svg></button>
       <div class="way" aria-hidden="true"><div class="wire"><i></i></div><ol></ol><b></b></div>
       <button id="mute" type="button" aria-label="צליל" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h4l5 4v-13l-5 4z" /><path class="on" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /><path class="off" d="M17 9.5l5 5M22 9.5l-5 5" /></svg></button>
-      <p class="score"><span id="score">0</span><small>כישורים: <span id="skills">0</span></small></p>
+      <p class="score"><span id="score">0</span><small id="sub"></small></p>
       <div class="ai" id="ai" hidden><span>מצב AI: הכול רץ לבד</span><i></i></div>
     </div>
 
+    <div id="count" aria-live="assertive" hidden></div>
     <div id="toast" aria-live="polite"></div>
     <div id="hint" hidden><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 54V12M14 29l18-18 18 18" /></svg><p></p></div>
 
@@ -39,6 +40,8 @@
         <p>חמש תחנות, מתיכון הרצוג ועד היום. לקפוץ, להתכופף, ולא לתת לכבלים לתפוס.</p>
         <div class="acts">
           <button id="play" class="big" type="button" disabled>טוען...</button>
+          <button id="friends" class="line" type="button" disabled>מרוץ עם חברים</button>
+          <button id="table" class="line" type="button">טבלת השיאים</button>
           <button id="endless" class="line" type="button" hidden>ריצה בלי סוף</button>
         </div>
         <p class="how touch">מחליקים עם האצבע: למעלה לקפוץ, למטה להתכופף, לצדדים לזוז ולפנות.</p>
@@ -56,7 +59,8 @@
       <h2 id="o-t"></h2>
       <p id="o-p"></p>
       <dl class="sums"></dl>
-      <div class="acts"><button id="again" class="big" type="button"></button><button class="line restart" type="button">מההתחלה</button></div>
+      <form class="name" hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
+      <div class="acts"><button id="again" class="big" type="button"></button><button class="line restart" type="button">מההתחלה</button><button class="line see" type="button">הטבלה</button></div>
       <a class="talk" href="https://form.amirshaul.online">או פשוט דברו איתי</a>
     </section>
 
@@ -65,14 +69,45 @@
         <h2 id="w-t">התפקיד הבא אצלכם?</h2>
         <p>סיימתם את כל חמש התחנות. את הבאה עוד לא כתבתי.</p>
         <dl class="sums"></dl>
+        <form class="name" hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
         <div class="acts">
           <a class="big" href="https://form.amirshaul.online">דברו איתי</a>
           <button id="more" class="line" type="button">ריצה בלי סוף</button>
           <button id="share" class="line" type="button">שיתוף התוצאה</button>
+          <button class="line see" type="button">הטבלה</button>
           <button class="line restart" type="button">שוב מההתחלה</button>
         </div>
       </div>
       <img src="/amir.webp" width="858" height="905" alt="אמיר שאול" />
+    </section>
+
+    <section id="room" class="card" role="dialog" aria-modal="true" aria-labelledby="r-t" hidden>
+      <h2 id="r-t">מרוץ עם חברים</h2>
+      <form id="r-new">
+        <p>כולם רצים באותו מסלול, כל אחד בטלפון שלו. הראשון שעובר בדלת מנצח.</p>
+        <label class="field">איך קוראים לכם?<input id="r-name" maxlength="14" autocomplete="nickname" enterkeyhint="go" required /></label>
+        <fieldset id="r-sizes"><legend>כמה שחקנים?</legend><label><input type="radio" name="size" value="2" checked /><span>2</span></label><label><input type="radio" name="size" value="3" /><span>3</span></label><label><input type="radio" name="size" value="4" /><span>4</span></label></fieldset>
+        <p id="r-say" role="status"></p>
+        <div class="acts"><button id="r-go" class="big" type="submit">פותחים חדר</button><button class="line shut" type="button">חזרה</button></div>
+      </form>
+      <div id="r-wait" hidden>
+        <p>קוד החדר: <bdi id="r-code"></bdi></p>
+        <ol id="r-people" class="rows"></ol>
+        <p id="r-hint"></p>
+        <div class="acts"><button id="r-share" class="big" type="button">שליחת קישור לחברים</button><button id="r-start" class="line" type="button">מתחילים</button><button class="line shut" type="button">יציאה</button></div>
+      </div>
+      <div id="r-table" hidden>
+        <ol id="r-rows" class="rows"></ol>
+        <p id="r-more"></p>
+        <div class="acts"><button id="r-again" class="big" type="button">מרוץ חוזר</button><button id="r-leave" class="line" type="button">יציאה</button></div>
+      </div>
+    </section>
+
+    <section id="board" class="card" role="dialog" aria-modal="true" aria-labelledby="b-t" hidden>
+      <h2 id="b-t">טבלת השיאים</h2>
+      <ol class="rows"></ol>
+      <p id="b-sum"></p>
+      <div class="acts"><button class="line shut" type="button">סגירה</button></div>
     </section>
 
     <section id="sorry" class="card" hidden>

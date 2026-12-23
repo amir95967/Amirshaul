@@ -7,6 +7,12 @@ const JUMP = 12.2;
 const SLIDE = 0.66;
 const CHASE = 7.5; // seconds the cables stay close after a stumble
 const AI_TIME = 6.5;
+// The rules move in equal steps, so the same moves always give the same run, here and on the server.
+export const STEP = 1 / 120;
+export const FINISH = 1500; // for getting all the way
+export const FALL = 300; // for every time one had to get up again
+const MOVES = ['left', 'right', 'jump', 'slide'];
+export const moveOf = (i) => MOVES[i];
 
 export class Run {
   constructor({ emit = () => {}, ...opts } = {}) {
@@ -36,6 +42,29 @@ export class Run {
     this.ci = this.seg.ci;
     this.state = 'run';
     this.combo = 0;
+    this.vx = 0;
+    // Every move with the step it was made in: enough to play the run again.
+    this.n = 0;
+    this.log = [];
+    const c = opts.carry;
+    this.falls = c?.falls || 0;
+    if (c) { this.coins = c.coins; this.skills = [...c.skills]; this.dist = c.dist; this.time = c.time; }
+    this.note();
+  }
+
+  // What is kept when starting again from this chapter.
+  note() { this.mark = { ci: this.ci, coins: this.coins, skills: [...this.skills], dist: this.dist }; }
+
+  // Back on the feet at the same chapter.
+  again() { return { from: this.mark.ci, carry: { ...this.mark, time: this.time, falls: this.falls + 1 } }; }
+
+  // In a race nobody is out: up again a little further on.
+  revive() {
+    const s = this.seg;
+    if (this.state === 'fell') { const g = s.gaps.find((q) => this.d > q.d0 - 1 && this.d < q.d1 + 1); if (g) this.d = g.d1 + 0.9; }
+    if (this.state === 'wall') { this.d = s.len - 11; this.x = this.lane * LANE; }
+    Object.assign(this, { state: 'run', y: 0, vy: 0, slide: 0, wantTurn: 0, buffer: null, speed: 3, near: 0, hurt: 1.8 });
+    this.falls += 1;
   }
 
   get seg() { return this.segs[this.i]; }
@@ -56,6 +85,7 @@ export class Run {
 
   input(what) {
     if (this.state !== 'run') return;
+    this.log.push(this.n, MOVES.indexOf(what));
     if (what === 'left' || what === 'right') {
       const dir = what === 'left' ? -1 : 1;
       if (this.turnZone && dir === this.seg.turn) { this.wantTurn = dir; return; }
@@ -103,6 +133,7 @@ export class Run {
   step(dt) {
     if (this.state !== 'run') return;
     const s = this.seg;
+    this.n += 1;
     this.time += dt;
 
     const top = s.speed * (this.ai > 0 ? 1.3 : 1);
@@ -113,7 +144,9 @@ export class Run {
 
     const tx = this.lane * LANE;
     const dx = tx - this.x;
-    this.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * (13 + Math.abs(dx) * 5));
+    const side = Math.sign(dx) * Math.min(Math.abs(dx), dt * (13 + Math.abs(dx) * 5));
+    this.x += side;
+    this.vx = side / dt;
 
     if (this.y > 0 || this.vy > 0) {
       this.vy -= GRAVITY * dt;
@@ -173,10 +206,10 @@ export class Run {
       else if (this.d > s.len + HALF - 0.5) { this.end('wall'); return; }
     } else if (s.last && this.d > s.len - 2) { this.end('win'); return; }
 
-    if (this.seg.ci !== this.ci && this.d > 14) { this.ci = this.seg.ci; this.emit('chapter', this.ci); }
+    if (this.seg.ci !== this.ci && this.d > 14) { this.ci = this.seg.ci; this.note(); this.emit('chapter', this.ci); }
   }
 
-  get score() { return Math.round(this.dist) + this.coins * 10 + this.skills.length * 200; }
+  get score() { return Math.max(0, Math.round(this.dist) + this.coins * 10 + this.skills.length * 200 + (this.state === 'win' ? FINISH : 0) - this.falls * FALL); }
 
   // 0..5: how far along the story, for the progress cable.
   get progress() {

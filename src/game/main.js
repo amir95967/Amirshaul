@@ -1,11 +1,12 @@
 // Ties it all together: the picture, the controls, the screens.
 import * as THREE from 'three';
 import { CHAPTERS, FINALE, TOTAL_SKILLS } from './story.js';
-import { Run, autopilot } from './sim.js';
+import { Run, STEP, autopilot } from './sim.js';
+import { Social, COLOURS, mmss } from './social.js';
 import { World, PLACE, prepare, samples } from './worlds.js';
 import { Runner, Crowd } from './people.js';
 import { Monster } from './monster.js';
-import { Kit } from './kit.js';
+import { Kit, letters } from './kit.js';
 import { Sky } from './sky.js';
 import { Lens } from './post.js';
 import { mat, breathe, ready, release, setSharpness } from './mats.js';
@@ -17,7 +18,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const touch = matchMedia('(pointer: coarse)');
 
 /* What the browser remembers between visits; the game works without it. */
-const saved = { best: 0, won: false, seen: false, mute: false };
+const saved = { best: 0, won: false, seen: false, mute: false, name: '', id: '' };
 try { Object.assign(saved, JSON.parse(localStorage.getItem('life-race') || '{}')); } catch { /* private mode */ }
 const save = () => { try { localStorage.setItem('life-race', JSON.stringify(saved)); } catch { /* private mode */ } };
 
@@ -151,23 +152,23 @@ function announce(ci) {
   toast(`${c.years}<b>${c.title}</b>${c.role}`, 'ch', 2800);
 }
 
-const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-
 function sums(el, rows) { el.innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); }
 
 let hudText = '';
 function hud() {
-  const s = `${run.score}|${run.skills.length}`;
+  const place = race ? 1 + [...rivals.values()].filter((r) => r.to && (r.to.state === 'win' || r.to.progress > run.progress)).length : 0;
+  const s = `${run.score}|${run.skills.length}|${place}|${rivals.size}`;
   if (s !== hudText) {
     hudText = s;
     $('#score').textContent = run.score.toLocaleString('en-US');
-    $('#skills').textContent = run.skills.length;
+    $('#sub').textContent = race ? `מקום ${place} מתוך ${rivals.size + 1}` : `כישורים: ${run.skills.length}`;
   }
   const p = run.progress / CHAPTERS.length;
   wayFill.style.transform = `scaleX(${p})`;
   wayPlug.style.right = `${p * 100}%`;
   const at = Math.min(CHAPTERS.length - 1, Math.floor(run.progress));
   wayPorts.forEach((li, i) => { li.classList.toggle('on', run.progress >= i + 0.02); li.classList.toggle('now', i === at); });
+  for (const r of rivals.values()) r.dot.style.right = `${((r.to?.progress || 0) / CHAPTERS.length) * 100}%`;
   $('#ai').hidden = run.ai <= 0;
   if (run.ai > 0) $('#ai i').style.transform = `scaleX(${run.ai / 6.5})`;
 }
@@ -182,7 +183,12 @@ let intro = 0; // 0 facing the camera, 1 running away from it
 let gap = 5;
 let yaw = 0;
 let face = 0;
-let carry = null;
+let setup = {}; // what the present run was made from
+let legs = []; // every part of this attempt, for the table of scores
+let spare = 0; // time not yet turned into steps
+let race = null; // { start, done } while racing friends
+let social;
+const rivals = new Map();
 let bob = 0;
 
 function emit(what, x) {
@@ -237,11 +243,11 @@ function fresh(opts) {
   bitList.length = 0;
   run = null;
   const queued = [];
-  const next = new Run({ seed: Math.floor(Math.random() * 1e9), ...opts, emit: (w, x) => { if (run) emit(w, x); else queued.push([w, x]); } });
+  setup = { seed: Math.floor(Math.random() * 1e9), ...opts };
+  const next = new Run({ ...setup, emit: (w, x) => { if (run) emit(w, x); else queued.push([w, x]); } });
   run = next;
   queued.forEach(([w, x]) => emit(w, x));
   world.work(0, 1e9);
-  if (carry) { run.coins = carry.coins; run.skills = [...carry.skills]; run.time = carry.time; run.dist = carry.dist; }
   setPlace(run.seg, true);
   runner.dress(LOOKS[chapterOf(run.ci).id]);
   yaw = 0; face = 0; ending = 0; shake = 0; lean = 0; slowmo = 1; bob = 0;
@@ -251,26 +257,32 @@ function fresh(opts) {
 
 function begin(opts = {}, swing = true) {
   sound.wake();
-  carry = opts.carry || null;
   const at = opts.from ?? 0;
-  if (mode !== 'menu' || opts.endless || run.track.tutorial !== !saved.seen) fresh({ from: at, endless: !!opts.endless, tutorial: !saved.seen && at === 0 && !opts.endless });
+  if (!opts.carry) legs = [];
+  spare = 0;
+  if (mode !== 'menu' || opts.endless || race || run.track.tutorial !== !saved.seen) fresh({ from: at, endless: !!opts.endless, tutorial: !race && !saved.seen && at === 0 && !opts.endless, carry: opts.carry, ...(race ? { seed: opts.seed } : {}) });
   intro = swing && !calm.matches ? 0 : 1;
   show('run');
   sound.where = chapterOf(at).id;
   sound.start();
   announce(run.ci);
+  last = performance.now();
   wake();
 }
 
 function finish() {
+  if (race) { raced(); return; }
+  legs.push({ seed: setup.seed, tutorial: !!setup.tutorial, steps: run.n, log: run.log });
+  const story = run.endless ? null : legs;
   saved.best = Math.max(saved.best, run.score);
   const lines = [['ניקוד', run.score.toLocaleString('en-US')], ['כישורים', run.endless ? '∞' : `${run.skills.length}/${TOTAL_SKILLS}`], ['זמן', mmss(run.time)]];
   if (run.state === 'win') {
     saved.won = true;
     save();
     sums($('#win .sums'), lines);
+    social.offer('#win', story);
     show('win');
-    $('#win .big').focus({ preventScroll: true });
+    $('#win .acts .big').focus({ preventScroll: true });
     return;
   }
   save();
@@ -279,6 +291,7 @@ function finish() {
   $('#o-p').textContent = run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר של ריצה.` : `הגעתם איתי עד ${c.title}.`;
   if (run.endless) lines.splice(1, 1);
   sums($('#over .sums'), lines);
+  social.offer('#over', story);
   $('#again').textContent = run.endless ? 'עוד ריצה' : run.ci > 0 ? 'ממשיכים מאותה תחנה' : 'קמים וממשיכים';
   show('over');
   $('#again').focus({ preventScroll: true });
@@ -314,6 +327,124 @@ function coach() {
   el.hidden = false;
 }
 
+/* ------------------------------------------------------ racing friends -- */
+const RIVAL_LOOKS = ['kali', 'college', 'army', 'matrix'];
+function setRivals(list) {
+  for (const [i, r] of rivals) if (!list.some((p) => p.i === i && p.name === r.name)) { scene.remove(r.runner.root, r.ring, r.tag); r.dot.remove(); r.tag.material.map.dispose(); r.tag.material.dispose(); rivals.delete(i); }
+  for (const p of list) {
+    if (rivals.has(p.i)) continue;
+    const mate = new Runner();
+    mate.root.scale.setScalar(1.08);
+    mate.root.visible = false;
+    mate.dress(RIVAL_LOOKS[p.i]);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 36), new THREE.MeshBasicMaterial({ color: new THREE.Color(COLOURS[p.i]).multiplyScalar(1.6), transparent: true, opacity: 0.9, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.renderOrder = 4;
+    ring.visible = false;
+    const map = letters([p.name], { w: 420, h: 110, bg: '#141517', fg: COLOURS[p.i], sizes: [74], radius: 34, border: 7, edge: COLOURS[p.i], stretch: false });
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false }));
+    tag.scale.set(1.3, 0.34, 1);
+    tag.renderOrder = 5;
+    tag.visible = false;
+    scene.add(mate.root, ring, tag);
+    const dot = document.createElement('u');
+    dot.style.background = COLOURS[p.i];
+    $('.way').append(dot);
+    rivals.set(p.i, { name: p.name, runner: mate, ring, tag, dot, to: null, age: 0, d: 0, x: 0, y: 0, seg: -1, face: 0 });
+  }
+}
+
+function drawRivals(dt) {
+  for (const r of rivals.values()) {
+    const s = r.to;
+    const seg = s && run.segs.find((q) => q.id === s.seg);
+    const g = seg && world.groups.get(seg.id);
+    const seen = !!g && !!race;
+    r.runner.root.visible = seen;
+    r.ring.visible = seen && s.state !== 'fell';
+    r.tag.visible = seen;
+    if (!seen) { r.seg = -1; continue; }
+    // Between messages he keeps running at the speed he last had.
+    r.age += dt;
+    const ahead = s.d + (s.state === 'run' ? s.speed * Math.min(r.age, 0.35) : 0);
+    if (r.seg !== s.seg) { r.seg = s.seg; r.d = ahead; r.x = s.x; r.y = s.y; }
+    const k = Math.min(1, dt * 12);
+    r.d += s.speed * dt * (s.state === 'run' && r.age < 0.35 ? 1 : 0);
+    r.d += (ahead - r.d) * k;
+    r.x += (s.x - r.x) * k;
+    r.y += (s.y - r.y) * Math.min(1, dt * 16);
+    v2.set(r.x, 0, -r.d).applyMatrix4(g.matrixWorld);
+    r.face += shortest(r.face, (seg.heading * Math.PI) / 2) * Math.min(1, dt * 12);
+    r.runner.root.position.set(v2.x, s.state === 'fell' ? -3 : r.y, v2.z);
+    r.runner.root.rotation.y = r.face;
+    r.runner.animate(dt, { speed: s.speed, y: r.y, vy: s.vy, slide: s.slide ? 0.5 : 0, lean: 0, state: s.state, hurt: 0, menu: !race || performance.now() < race.start, t: clock });
+    r.ring.position.set(v2.x, 0.03, v2.z);
+    r.tag.position.set(v2.x, r.y + 2.45, v2.z);
+  }
+}
+
+let ticks = 0;
+let told = 0;
+// Three, two, one. True once everybody may run.
+function counted() {
+  const left = (race.start - performance.now()) / 1000;
+  const n = Math.ceil(left);
+  if (n !== ticks) {
+    ticks = n;
+    const box = $('#count');
+    if (n > 3 || n < 0) box.hidden = true;
+    else {
+      box.hidden = false;
+      const s = document.createElement('span');
+      s.textContent = n > 0 ? n : 'רוצו!';
+      box.replaceChildren(s);
+      sound.play(n > 0 ? 'lane' : 'chapter');
+      if (n === 0) sound.start();
+    }
+  }
+  return left <= 0;
+}
+
+const game = {
+  saved,
+  save,
+  rivals: setRivals,
+  moves(m) { for (const [i, s] of Object.entries(m)) { const r = rivals.get(Number(i)); if (r) { r.to = s; r.age = 0; } } },
+  finished: () => !race || race.done,
+  halt() { if (race && !race.done) { race.done = true; sound.stop(); show('raced'); } },
+  race(seed) {
+    race = { start: performance.now() + 3600, done: false };
+    ticks = 9;
+    for (const r of rivals.values()) { r.to = null; r.seg = -1; }
+    begin({ seed }, false);
+    sound.stop();
+    // Everyone starts in a lane of their own, the fourth a step behind.
+    const { me } = social.room;
+    run.lane = [0, -1, 1, 0][me];
+    run.x = run.lane * 2.3;
+    if (me === 3) run.d = 0.4;
+  },
+  leave() {
+    setRivals([]);
+    if (!race) return;
+    race = null;
+    $('#count').hidden = true;
+    sound.stop();
+    show('menu');
+    fresh({ from: 0, tutorial: !saved.seen });
+    intro = 0;
+    last = performance.now();
+    wake();
+  },
+};
+
+function raced() {
+  race.done = true;
+  show('raced');
+  social.room?.end((performance.now() - race.start) / 1000);
+  social.show();
+}
+
 /* --------------------------------------------------------- one frame -- */
 const forward = (a, out) => out.set(-Math.sin(a), 0, -Math.cos(a));
 const shortest = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -329,27 +460,30 @@ function tick(dt) {
   if (mode === 'run' && !ending) {
     if (intro < 1) intro = Math.min(1, intro + dt / 1.35);
     coach();
-    const step = dt * slowmo;
-    const n = Math.ceil(step / 0.017);
-    for (let i = 0; i < n; i += 1) run.step(step / n);
+    if (!race || counted()) {
+      spare += dt * slowmo;
+      for (; spare >= STEP; spare -= STEP) run.step(STEP);
+    }
     if (api.still) world.work(0, 1e9);
     if (api.auto) autopilot(run, { slip: api.slip || 0 });
     hud();
   }
   if (ending) {
     ending += dt;
-    if (mode === 'run' && ending > (run.state === 'win' ? 0.75 : 1.25)) finish();
+    if (mode === 'run' && race && run.state !== 'win') { if (ending > 2.1) { run.revive(); ending = 0; spare = 0; sound.start(); } } else if (mode === 'run' && ending > (run.state === 'win' ? 0.75 : 1.25)) finish();
   }
+  if (race && social.room && performance.now() - told > 95) { told = performance.now(); social.room.at(run); }
   const down = ending > 0;
   const heading = (run.seg.heading * Math.PI) / 2;
   yaw += shortest(yaw, heading) * Math.min(1, dt * 7.5);
   face += shortest(face, heading) * Math.min(1, dt * 15);
 
-  // Runner
-  let y = run.y;
+  // Runner. The bit of time that is not a whole step yet is added here, so he glides instead of ticking.
+  const more = run.state === 'run' && !ending && mode === 'run' ? spare : 0;
+  let y = run.y > 0 ? Math.max(0, run.y + run.vy * more) : run.y;
   if (run.state === 'fell') y -= Math.min(ending * ending * 22 + ending * 3, 14);
-  const d = run.state === 'win' ? run.d + ending * 7 : run.d;
-  onRoad(d, run.x, 0, v1);
+  const d = run.state === 'win' ? run.d + Math.min(2.2, ending * 7) : run.d + run.speed * more;
+  onRoad(d, run.x + run.vx * more, 0, v1);
   runner.root.position.set(v1.x, y, v1.z);
   runner.root.rotation.y = face;
   lean *= Math.exp(-dt * 5);
@@ -357,6 +491,8 @@ function tick(dt) {
   foot.position.set(v1.x, 0.016, v1.z);
   foot.scale.setScalar(Math.max(0.3, 1 - run.y * 0.22) * (run.slide > 0 ? 1.5 : 1));
   foot.visible = run.state !== 'fell';
+
+  drawRivals(dt);
 
   // Monster: right behind after a stumble, out of sight the rest of the time
   const want = mode === 'menu' ? 4.4 : down ? (run.state === 'win' || run.state === 'fell' ? 14 : 0.7) : run.near > 0 ? 2.1 : 13;
@@ -489,9 +625,10 @@ function size() {
 /* --------------------------------------------------------- controls -- */
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide' };
 addEventListener('keydown', (e) => {
+  if (e.target.matches?.('input')) return;
   if (e.code === 'KeyM') { $('#mute').click(); return; }
   if ((e.code === 'Escape' || e.code === 'KeyP') && (mode === 'run' || mode === 'paused')) { if (mode === 'run') pause(); else resume(); return; }
-  if (mode !== 'run' || !KEYS[e.code]) return;
+  if (mode !== 'run' || !KEYS[e.code] || (race && performance.now() < race.start)) return;
   e.preventDefault();
   if (!e.repeat) run.input(KEYS[e.code]);
 });
@@ -510,15 +647,15 @@ view.addEventListener('pointermove', (e) => {
   // One finger can chain moves, as long as each goes a new way.
   if (what === from.last) return;
   from.last = what;
-  run.input(what);
+  if (!race || performance.now() > race.start) run.input(what);
 });
 const lift = () => { from = null; };
 view.addEventListener('pointerup', lift);
 view.addEventListener('pointercancel', lift);
 addEventListener('contextmenu', (e) => { if (e.target === view) e.preventDefault(); });
 
-function pause() { if (mode !== 'run' || ending) return; show('paused'); sound.stop(); $('#resume').focus({ preventScroll: true }); }
-function resume() { if (mode !== 'paused') return; show('run'); sound.wake(); sound.start(); last = performance.now(); wake(); }
+function pause() { if (mode !== 'run' || (ending && !race)) return; show('paused'); $('#paused .restart').textContent = race ? 'יציאה מהמרוץ' : 'מההתחלה'; sound.stop(); $('#resume').focus({ preventScroll: true }); }
+function resume() { if (mode !== 'paused') return; show('run'); sound.wake(); if (!race || performance.now() > race.start) sound.start(); last = performance.now(); wake(); }
 
 $('#pause').addEventListener('click', pause);
 $('#resume').addEventListener('click', resume);
@@ -528,8 +665,8 @@ $('#mute').addEventListener('click', () => { saved.mute = !saved.mute; sound.set
 $('#play').addEventListener('click', () => begin());
 $('#endless').addEventListener('click', () => begin({ endless: true }));
 $('#more').addEventListener('click', () => begin({ endless: true }, false));
-$('#again').addEventListener('click', () => (run.endless ? begin({ endless: true }, false) : begin({ from: Math.min(run.ci, CHAPTERS.length - 1), carry: { coins: run.coins, skills: run.skills, time: run.time, dist: run.dist } }, false)));
-document.querySelectorAll('.restart').forEach((b) => b.addEventListener('click', () => begin({}, false)));
+$('#again').addEventListener('click', () => (run.endless ? begin({ endless: true }, false) : begin(run.again(), false)));
+document.querySelectorAll('.restart').forEach((b) => b.addEventListener('click', () => { if (race) social.leave(); else begin({}, false); }));
 $('#share').addEventListener('click', async (e) => {
   const text = `סיימתי את מירוץ החיים של אמיר שאול עם ${run.score.toLocaleString('en-US')} נקודות. תעקפו אותי?`;
   const url = 'https://www.amirshaul.online/game';
@@ -623,13 +760,16 @@ async function boot() {
   while (prep());
   if (saved.best) { $('#best').hidden = false; $('#best').textContent = `השיא שלכם: ${saved.best.toLocaleString('en-US')}`; }
   $('#endless').hidden = !saved.won;
+  social = new Social(game);
+  $('#friends').disabled = false;
   button.disabled = false;
   button.textContent = 'מתחילים לרוץ';
-  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, info: () => gl.info, sound, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
+  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, info: () => gl.info, sound, social, rivals, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
   last = performance.now();
   tick(0.016);
   draw();
   document.body.classList.add('ready');
+  if (social.code) social.openRoom();
   wake();
 }
 boot();
