@@ -140,7 +140,8 @@ export class Room {
     this.round = go.r;
     this.race = { ...go, by, start: performance.now() + wait, ends: {}, done: false, table: [] };
     for (const p of this.folk.values()) p.q = 0;
-    this.hello();
+    // The call to start goes out before the news that we are busy, or the others would think they came late.
+    setTimeout(() => { if (this.open) this.hello(); }, 900);
     this.on.go(go.seed, wait);
   }
 
