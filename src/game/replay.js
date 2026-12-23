@@ -2,8 +2,8 @@
 import { CHAPTERS } from './story.js';
 import { Run, STEP, moveOf } from './sim.js';
 
-const LEGS = 25;
-const STEPS = 120 * 60 * 15; // a quarter of an hour of running
+const LEGS = 100;
+const STEPS = 120 * 60 * 40; // forty minutes of running
 const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
 // legs: [{ seed, tutorial, steps, log: [step, move, step, move, ...] }], one for each time he got up and went on

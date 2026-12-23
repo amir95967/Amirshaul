@@ -86,6 +86,7 @@ export class Social {
       const r = await fetch('/api/scores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, id: this.game.saved.id, legs: this.legs }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
+      this.answer = d.score;
       button.textContent = 'נשמר';
       f.classList.add('done');
       say.textContent = d.better ? `מקום ${d.place} מתוך ${d.all}.` : `השיא שלכם נשאר ${d.best.toLocaleString('en-US')}, במקום ${d.place}.`;
