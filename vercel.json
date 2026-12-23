@@ -26,5 +26,16 @@
       "source": "/(.*)",
       "destination": "/home.html"
     }
+  ],
+  "headers": [
+    {
+      "source": "/race/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    }
   ]
 }

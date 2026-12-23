@@ -2,9 +2,13 @@
 import * as THREE from 'three';
 import { CHAPTERS, FINALE, TOTAL_SKILLS } from './story.js';
 import { Run, autopilot } from './sim.js';
-import { World, FLOOR } from './worlds.js';
-import { Runner, Monster, coinGeometry } from './cast.js';
-import { paint } from './build.js';
+import { World, PLACE, prepare, samples } from './worlds.js';
+import { Runner, Crowd } from './people.js';
+import { Monster } from './monster.js';
+import { Kit } from './kit.js';
+import { Sky } from './sky.js';
+import { Lens } from './post.js';
+import { mat, breathe, ready, release, setSharpness } from './mats.js';
 import { Sound } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -19,35 +23,35 @@ const save = () => { try { localStorage.setItem('life-race', JSON.stringify(save
 
 const sound = new Sound(saved.mute);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 190);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.15, 230);
 let gl;
 let run;
 let world;
 let runner;
 let monster;
+let crowd;
+let sky;
+let lens;
 let mode = 'menu';
 let clock = 0;
 let slowmo = 1;
 
 /* --------------------------------------------------------- the stage -- */
-const sky = new THREE.Color(CHAPTERS[0].sky);
-const floorColour = new THREE.Color(CHAPTERS[0].ground);
-const skyTo = sky.clone();
-const floorTo = floorColour.clone();
-scene.background = sky;
-scene.fog = new THREE.Fog(sky, 40, 128);
-scene.fog.color = sky;
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshBasicMaterial());
-floor.material.color = floorColour;
-floor.rotation.x = -Math.PI / 2;
-floor.position.y = FLOOR;
-scene.add(floor);
-
-function setSky(ci, now) {
-  const c = chapterOf(ci);
-  skyTo.set(c.sky);
-  floorTo.set(c.ground);
-  if (now) { sky.copy(skyTo); floorColour.copy(floorTo); }
+// How much picture this device can carry: 0 plain, 1 phones, 2 computers. It steps down by itself.
+const asked = new URLSearchParams(location.search).get('q');
+const guess = () => {
+  if (asked) return Math.min(2, Math.max(0, Number(asked)));
+  if (saved.level >= 0) return saved.level;
+  if ((navigator.deviceMemory || 8) < 4) return 0;
+  return touch.matches ? 1 : 2;
+};
+let level = 2;
+let shown = -1;
+function setPlace(seg, now) {
+  shown = seg.ci;
+  sky.set(chapterOf(seg.ci).id, now);
+  world.enter(seg.ci);
+  if (!now) release([seg.ci, seg.ci + 1, seg.ci + 2].flatMap((c) => PLACE[chapterOf(c).id].needs).concat('water_n'));
 }
 
 /* Coins and flying bits are drawn in one go each. */
@@ -82,10 +86,10 @@ function drawBits(dt) {
     if (b.t > b.life) { bitList.splice(i, 1); continue; }
     b.vy -= 15 * dt;
     b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
-    const s = b.s * (1 - (b.t / b.life) ** 3);
+    const s = b.s * 0.24 * (1 - (b.t / b.life) ** 2);
     m4.compose(v1.set(b.x, b.y, b.z), q4.setFromEuler(e3.set(b.r + b.t * 9, b.r, b.t * 7)), v2.set(s, s, s));
     bits.setMatrixAt(n, m4);
-    bits.setColorAt(n, tone.set(b.c));
+    bits.setColorAt(n, tone.set(b.c).multiplyScalar(4));
     n += 1;
   }
   bits.count = n;
@@ -169,7 +173,8 @@ function hud() {
 }
 
 /* ------------------------------------------------------ what happens -- */
-const PARTY = ['#ffc926', '#ffffff', '#e4442e', '#151515'];
+const LOOKS = { school: 'school', army: 'army', college: 'college', matrix: 'matrix', kali: 'kali', next: 'kali' };
+const PARTY = ['#ffc21a', '#fff3d6', '#ff7a2a'];
 let shake = 0;
 let lean = 0;
 let ending = 0;
@@ -181,8 +186,15 @@ let carry = null;
 let bob = 0;
 
 function emit(what, x) {
-  if (what === 'segment') { world.add(x); return; }
-  if (what === 'drop') { world.drop(x); return; }
+  if (what === 'segment') {
+    const g = world.add(x);
+    const id = chapterOf(x.ci).id;
+    crowd.place(x, id, g, Math.random, PLACE[id].folk);
+    // What the next chapter needs is fetched and made ready while this one is still running.
+    if (x.gate) { ready.push(() => { sky.env(id); }); runner.outfit(LOOKS[id]).catch(() => {}); }
+    return;
+  }
+  if (what === 'drop') { crowd.drop(x.id); world.drop(x); return; }
   const here = onRoad(run.d, run.x, run.y + 1, new THREE.Vector3());
   if (what === 'coin') { sound.play('coin', run.combo); if (run.combo % 2) burst(here, 2, ['#ffffff', '#ffc926'], 3, 0.12); return; }
   if (what === 'skill') { x.mesh.visible = false; sound.play('skill'); burst(here, 16, PARTY, 6); toast(`כישור חדש: <bdi>${x.text}</bdi>`); return; }
@@ -196,8 +208,7 @@ function emit(what, x) {
     return;
   }
   if (what === 'chapter') {
-    setSky(x);
-    runner.dress(chapterOf(x));
+    runner.dress(LOOKS[chapterOf(x).id]);
     burst(here, 34, PARTY, 8);
     sound.where = chapterOf(x).id;
     sound.play('chapter');
@@ -205,7 +216,7 @@ function emit(what, x) {
     return;
   }
   if (what === 'lane') lean = x;
-  if (what === 'turn') lean = x * 1.5;
+  if (what === 'turn') { world.work(0, run.seg.id); lean = x * 1.5; if (run.seg.ci !== shown) setPlace(run.seg); }
   if (what === 'caught' || what === 'wall' || what === 'fell') {
     ending = 0.001;
     sound.stop();
@@ -220,6 +231,8 @@ function emit(what, x) {
 }
 
 function fresh(opts) {
+  crowd.spots.forEach((m) => { m.busy = null; m.root.removeFromParent(); });
+  crowd.spots = [];
   world.clear();
   bitList.length = 0;
   run = null;
@@ -227,9 +240,10 @@ function fresh(opts) {
   const next = new Run({ seed: Math.floor(Math.random() * 1e9), ...opts, emit: (w, x) => { if (run) emit(w, x); else queued.push([w, x]); } });
   run = next;
   queued.forEach(([w, x]) => emit(w, x));
+  world.work(0, 1e9);
   if (carry) { run.coins = carry.coins; run.skills = [...carry.skills]; run.time = carry.time; run.dist = carry.dist; }
-  setSky(run.ci, true);
-  runner.dress(chapterOf(run.ci));
+  setPlace(run.seg, true);
+  runner.dress(LOOKS[chapterOf(run.ci).id]);
   yaw = 0; face = 0; ending = 0; shake = 0; lean = 0; slowmo = 1; bob = 0;
   gap = 5;
   world.openDoor(0);
@@ -318,6 +332,7 @@ function tick(dt) {
     const step = dt * slowmo;
     const n = Math.ceil(step / 0.017);
     for (let i = 0; i < n; i += 1) run.step(step / n);
+    if (api.still) world.work(0, 1e9);
     if (api.auto) autopilot(run, { slip: api.slip || 0 });
     hud();
   }
@@ -338,16 +353,15 @@ function tick(dt) {
   runner.root.position.set(v1.x, y, v1.z);
   runner.root.rotation.y = face;
   lean *= Math.exp(-dt * 5);
-  runner.animate(dt * (mode === 'run' ? slowmo : 1), { speed: mode === 'menu' ? 0 : down && run.state !== 'win' ? 0 : run.speed, y: run.y, slide: run.slide, lean, state: run.state, t: clock });
-  runner.root.visible = !(run.hurt > 0 && !down && Math.floor(clock * 14) % 2 === 0);
-  runner.shadow.position.set(v1.x, 0.02, v1.z);
-  runner.shadow.scale.setScalar(Math.max(0.3, 1 - run.y * 0.22));
-  runner.shadow.visible = run.state !== 'fell';
+  runner.animate(dt * (mode === 'run' ? slowmo : 1), { speed: mode === 'menu' ? 0 : down && run.state !== 'win' ? 0 : run.speed, y: run.y, vy: run.vy, slide: run.slide, lean, state: run.state, hurt: down ? 0 : run.hurt, menu: mode === 'menu', t: clock });
+  foot.position.set(v1.x, 0.016, v1.z);
+  foot.scale.setScalar(Math.max(0.3, 1 - run.y * 0.22) * (run.slide > 0 ? 1.5 : 1));
+  foot.visible = run.state !== 'fell';
 
   // Monster: right behind after a stumble, out of sight the rest of the time
-  const want = mode === 'menu' ? 4.4 : down ? (run.state === 'win' || run.state === 'fell' ? 14 : 0.7) : run.near > 0 ? 2.5 : 13;
+  const want = mode === 'menu' ? 4.4 : down ? (run.state === 'win' || run.state === 'fell' ? 14 : 0.7) : run.near > 0 ? 2.1 : 13;
   gap += (want - gap) * Math.min(1, dt * (down ? 6 : want < gap ? 4 : 1.1));
-  const small = 1.12 - 0.5 * smooth(intro) * (mode === 'menu' ? 0 : 1);
+  const small = 1.12 - 0.6 * smooth(intro) * (mode === 'menu' ? 0 : 1);
   const side = mode === 'menu' ? 1.75 : down ? run.x : run.x * 0.75 + Math.sin(clock * 1.7) * 1.5;
   monster.root.scale.setScalar(small);
   onRoad(run.d - gap, side, 1.4 * small, v2);
@@ -358,7 +372,7 @@ function tick(dt) {
   monster.shadow.position.set(v2.x, 0.018, v2.z);
   monster.shadow.scale.setScalar(small);
   monster.shadow.visible = monster.root.visible;
-  if (monster.root.visible) monster.animate(clock, down ? 1 : 0);
+  if (monster.root.visible) monster.animate(clock, dt, down ? 1 : run.near > 0 && mode === 'run' ? 0.55 : 0.1);
 
   // Things that float or open
   for (let i = run.i; i < Math.min(run.segs.length, run.i + 2); i += 1) {
@@ -370,17 +384,16 @@ function tick(dt) {
   if (run.seg.last) world.openDoor(smooth(Math.min(1, Math.max(0, (run.d - run.seg.len + 34) / 20))));
   if (run.ai > 0 && Math.random() < 0.6) burst(v1.set(runner.root.position.x, run.y + 0.8, runner.root.position.z), 1, ['#ffc926', '#ffffff'], 2.5, 0.2);
 
-  sky.lerp(skyTo, Math.min(1, dt * 2.4));
-  floorColour.lerp(floorTo, Math.min(1, dt * 2.4));
+  crowd.step(dt, runner.root.position);
   drawCoins();
   drawBits(dt);
 
   // Camera
   const k = smooth(intro);
   const tall = Math.min(1, Math.max(0, (1.3 - W / H) / 0.84));
-  const back = 6.5 + tall * 2.1;
-  const up = 4 + tall * 1.5;
-  const menuBack = 5.2 + tall * 1.7;
+  const back = 5.5 + tall * 1.7;
+  const up = 3.25 + tall * 1.35;
+  const menuBack = 3.9 + tall * 1.5;
   const a = yaw + Math.PI * (1 - k);
   forward(a, v2);
   const reach = menuBack + (back - menuBack) * k + (down ? Math.min(1.5, ending) : 0);
@@ -388,9 +401,9 @@ function tick(dt) {
   const px = runner.root.position.x;
   const pz = runner.root.position.z;
   bob += (Math.min(run.y, 3) * 0.3 - bob) * Math.min(1, dt * 8);
-  camAt.set(px - v2.x * reach, 1.75 + (up - 1.75) * k + bob, pz - v2.z * reach);
+  camAt.set(px - v2.x * reach, 1.5 + (up - 1.5) * k + bob, pz - v2.z * reach);
   forward(yaw, v2);
-  lookAt.set(px + v2.x * 6.5 * k, 1.15 + 0.1 * k + bob * 0.6, pz + v2.z * 6.5 * k);
+  lookAt.set(px + v2.x * 7.5 * k, 1.12 + 0.18 * k + bob * 0.6, pz + v2.z * 7.5 * k);
   // Sideways, the camera follows only part of the way, so lane changes read clearly.
   const rx = Math.cos(yaw) * camShift * k;
   const rz = -Math.sin(yaw) * camShift * k;
@@ -399,12 +412,36 @@ function tick(dt) {
   shake *= Math.exp(-dt * 6);
   camera.position.copy(camAt);
   camera.lookAt(lookAt);
-  camera.fov = 57 + tall * 14 + (k * Math.max(0, run.speed - 12)) * 0.45 + (run.ai > 0 ? 5 : 0);
+  camera.fov = 52 + tall * 15 + (k * Math.max(0, run.speed - 12)) * 0.45 + (run.ai > 0 ? 5 : 0);
   // On the start screen the scene steps aside for the title.
   if (k < 1) camera.setViewOffset(W, H, W * 0.21 * (1 - k) * (1 - tall), -H * (0.13 + 0.08 * Math.min(1, Math.max(0, (820 - H) / 250))) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
   camera.updateProjectionMatrix();
-  floor.position.x = px;
-  floor.position.z = pz;
+  world.follow(px, pz, clock);
+  sky.step(dt, yaw);
+  forward(yaw, v2);
+  sky.follow(px, pz, v2.x * k, v2.z * k);
+  sky.dome.position.copy(camera.position);
+  if (lens) {
+    const f = lens.out.uniforms;
+    rush += ((mode === 'run' && !down && !calm.matches ? Math.max(0, run.speed - 14) * 0.022 + (run.ai > 0 ? 0.7 : 0) : 0) - rush) * Math.min(1, dt * 4);
+    f.rush.value = rush;
+    f.time.value = clock % 7;
+    f.flash.value = Math.max(0, f.flash.value - dt * 1.8);
+  }
+}
+let rush = 0;
+let foot;
+
+// One picture on screen, and one small piece of preparation for what comes next.
+function draw() {
+  if (lens) lens.render(scene, camera); else gl.render(scene, camera);
+}
+function prep() {
+  const job = ready.shift();
+  if (!job) return false;
+  const t = job();
+  if (t?.isTexture) gl.initTexture(t);
+  return true;
 }
 
 /* ---------------------------------------------------------- the loop -- */
@@ -418,18 +455,33 @@ function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
   last = now;
   tick(dt);
-  gl.render(scene, camera);
-  // Slower phones get a lighter picture instead of a stutter.
-  slow = dt > 0.023 ? slow + 1 : Math.max(0, slow - 0.5);
-  if (slow > 40 && ratio > 1) { slow = 0; ratio = Math.max(1, ratio - 0.35); gl.setPixelRatio(ratio); size(); }
+  draw();
+  // One upload or a few milliseconds of building, never both.
+  if (!prep()) world.work(level === 2 ? 4 : 3);
+  // Slower devices get a lighter picture instead of a stutter.
+  slow = dt > 0.0225 ? slow + 1 : Math.max(0, slow - 0.6);
+  if (slow > 36) lighten();
   wake();
 }
 function wake() { if (!raf && !api.still) raf = requestAnimationFrame(loop); }
 
+// First fewer pixels, then no lens effects, then softer shadows, then none.
+function lighten() {
+  slow = 0;
+  if (scale > 0.72) scale *= 0.84;
+  else if (lens) { lens.dispose(); lens = null; scale = 0.9; level = 0; saved.level = 0; save(); } else if (sky.sun.castShadow && scale <= 0.72) { sky.sun.castShadow = false; } else return;
+  size();
+}
+let scale = 1;
 function size() {
   W = innerWidth;
   H = innerHeight;
+  // A cap on the number of pixels, so a huge screen does not cost more than it gives.
+  const most = [0.75e6, 1.35e6, 2.7e6][level];
+  ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(most / (W * H))) * scale;
+  gl.setPixelRatio(ratio);
   gl.setSize(W, H, false);
+  lens?.size(Math.round(W * ratio), Math.round(H * ratio));
   camera.aspect = W / H;
   camera.updateProjectionMatrix();
 }
@@ -490,43 +542,94 @@ $('#share').addEventListener('click', async (e) => {
 /* ------------------------------------------------------------- start -- */
 const api = { auto: false, still: import.meta.env.DEV && location.hash.includes('still') };
 
+// The road tests itself with a tiny copy of every material, so nothing stalls mid-run.
+function rehearse() {
+  const s = new THREE.Scene();
+  const g = new Kit();
+  const all = [...new Set(Object.values(PLACE).flatMap((p) => p.needs)), 'gloss', 'chrome', 'rubber', 'glass', 'sign', 'glow', 'shade', 'mark'];
+  all.forEach((n) => g.box(n, 0, 0, 0, 0.1, 0.1, 0.1));
+  [...g.meshes(), ...samples()].forEach((m) => s.add(m));
+  gl.setRenderTarget(lens ? lens.main : null);
+  const done = gl.compileAsync(s, camera, scene).catch(() => {});
+  const main = gl.compileAsync(scene, camera).catch(() => {});
+  gl.setRenderTarget(null);
+  return Promise.all([done, main]).then(() => g.parts.clear());
+}
+
 async function boot() {
+  level = guess();
   try {
-    gl = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerPreference: 'high-performance' });
+    gl = new THREE.WebGLRenderer({ canvas: view, antialias: level === 0, powerPreference: 'high-performance', stencil: false });
   } catch {
     $('#menu').hidden = true;
     $('#hud').hidden = true;
     $('#sorry').hidden = false;
     return;
   }
-  ratio = Math.min(devicePixelRatio || 1, 2);
-  gl.setPixelRatio(ratio);
-  await Promise.race([Promise.all([document.fonts.load('900 80px NSH', 'אב'), document.fonts.load('900 80px NSH', 'AI')]), new Promise((ok) => { setTimeout(ok, 2500); })]);
+  gl.shadowMap.enabled = true;
+  gl.shadowMap.type = THREE.PCFShadowMap;
+  gl.toneMapping = THREE.ACESFilmicToneMapping;
+  setSharpness(Math.min(gl.capabilities.getMaxAnisotropy(), [2, 4, 8][level]), level);
+  if (level > 0) lens = new Lens(gl, level === 2 ? 4 : 2);
+  const button = $('#play');
+  let part = 0;
+  const step = (p) => p.then((v) => { part += 1; button.textContent = `טוען… ${Math.min(99, Math.round((part / 6) * 100))}%`; return v; });
+  // Textures arrive while the menu is still blank: hand them to the graphics chip right away.
+  const pump = setInterval(() => { while (prep()); }, 30);
 
-  world = new World(scene);
+  world = new World(scene, { mirror: level > 0 });
+  sky = new Sky(gl, scene, { shadow: [1024, 1536, 2048][level] });
   runner = new Runner();
+  runner.root.scale.setScalar(1.08);
   monster = new Monster();
-  scene.add(runner.root, runner.shadow, monster.root, monster.shadow);
-  coins = new THREE.InstancedMesh(coinGeometry(), paint, COINS);
-  bits = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), BITS);
+  crowd = new Crowd(scene, [0, 3, 5][level]);
+  const c = new Kit();
+  c.cyl('chrome', 0, 0, 0, 0.22, 0.05, { rx: Math.PI / 2, c: '#ffb52e', n: 24 });
+  c.shape('chrome', new THREE.TorusGeometry(0.22, 0.037, 8, 26), 0, 0, 0, { c: '#ffc34a' });
+  c.box('chrome', 0, 0.016, 0, 0.165, 0.14, 0.085, { c: '#ffd675', b: 0.02 });
+  c.box('chrome', 0, -0.075, 0, 0.08, 0.065, 0.085, { c: '#ffd675', b: 0.015 });
+  coins = new THREE.InstancedMesh(c.geometry('chrome'), breathe(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.24, emissive: '#6b3d00', emissiveIntensity: 0.55 })), COINS);
+  bits = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.6, 1), breathe(new THREE.MeshBasicMaterial()), BITS);
   coins.frustumCulled = false;
+  coins.castShadow = level > 0;
   bits.frustumCulled = false;
-  scene.add(coins, bits);
+  foot = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), mat('shade'));
+  foot.rotation.x = -Math.PI / 2;
+  foot.renderOrder = 3;
+  monster.shadow.renderOrder = 3;
+  scene.add(runner.root, foot, monster.root, monster.shadow, coins, bits);
   size();
-  addEventListener('resize', () => { size(); if (mode === 'paused' || mode === 'win' || mode === 'over') { gl.render(scene, camera); } });
+  addEventListener('resize', () => { size(); if (mode === 'paused' || mode === 'win' || mode === 'over') draw(); });
   view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); pause(); });
   view.addEventListener('webglcontextrestored', () => { size(); wake(); });
-
   muteLook();
+
+  const [a, b] = await Promise.allSettled([
+    step(prepare(0)), step(runner.outfit('school')),
+    step(Promise.race([Promise.all([document.fonts.load('900 80px NSH', 'אב'), document.fonts.load('900 80px NSH', 'AI')]), new Promise((ok) => { setTimeout(ok, 2500); })])),
+  ]);
+  if (a.status === 'rejected' || b.status === 'rejected') {
+    clearInterval(pump);
+    button.disabled = false;
+    button.textContent = 'הטעינה נכשלה. לנסות שוב';
+    button.addEventListener('click', () => location.reload(), { once: true, capture: true });
+    return;
+  }
   fresh({ from: 0, tutorial: !saved.seen });
+  await runner.dress('school');
+  tick(0.016);
+  await step(Promise.race([rehearse(), new Promise((ok) => { setTimeout(ok, 6000); })]));
+  clearInterval(pump);
+  while (prep());
   if (saved.best) { $('#best').hidden = false; $('#best').textContent = `השיא שלכם: ${saved.best.toLocaleString('en-US')}`; }
   $('#endless').hidden = !saved.won;
-  $('#play').disabled = false;
-  $('#play').textContent = 'מתחילים לרוץ';
-  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: () => gl.render(scene, camera), info: () => gl.info, sound }), { run: { get: () => run }, mode: { get: () => mode } });
+  button.disabled = false;
+  button.textContent = 'מתחילים לרוץ';
+  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, info: () => gl.info, sound, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
   last = performance.now();
   tick(0.016);
-  gl.render(scene, camera);
+  draw();
+  document.body.classList.add('ready');
   wake();
 }
 boot();
