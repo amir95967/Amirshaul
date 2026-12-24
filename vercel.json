@@ -23,6 +23,26 @@
       "destination": "/game.html"
     },
     {
+      "source": "/games",
+      "destination": "/games.html"
+    },
+    {
+      "source": "/games/",
+      "destination": "/games.html"
+    },
+    {
+      "source": "/games/:id(drive|bowl|pool|golf|hoops|penalty|ski|wing|dark)",
+      "destination": "/games/:id.html"
+    },
+    {
+      "source": "/games/:id(drive|bowl|pool|golf|hoops|penalty|ski|wing|dark)/",
+      "destination": "/games/:id.html"
+    },
+    {
+      "source": "/games/(.*)",
+      "destination": "/games.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/home.html"
     }
@@ -46,6 +66,9 @@
       "maxDuration": 300
     },
     "api/scores.js": {
+      "maxDuration": 15
+    },
+    "api/arcade.js": {
       "maxDuration": 15
     }
   }

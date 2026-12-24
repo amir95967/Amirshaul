@@ -1,7 +1,7 @@
 // A picture of the result to send to friends: a shot from the game with the numbers on it.
 const FONT = 'NSH, "Noto Sans Hebrew", Arial, sans-serif';
 
-export async function resultCard(view, { score, line, note }) {
+export async function resultCard(view, { score, line, note, title = 'מירוץ החיים שלי', link = 'amirshaul.online/game' }) {
   const W = 1080;
   const H = 1350;
   const c = document.createElement('canvas');
@@ -23,11 +23,11 @@ export async function resultCard(view, { score, line, note }) {
     do { g.font = `${weight} ${s}px ${FONT}`; if ('fontStretch' in g) g.fontStretch = tight ? 'extra-condensed' : 'normal'; s -= 2; } while (g.measureText(t).width > most && s > 14);
     g.fillText(t, x, y);
   };
-  say('מירוץ החיים שלי', W - 44, 104, 92, 'right', 900, true, 500);
+  say(title, W - 44, 104, 92, 'right', 900, true, 500);
   say(score, W - 60, 1172, 212);
   say(line, W - 60, 1246, 50, 'right', 800, false);
   say(note, W - 60, 1310, 40, 'right', 600, false, 560);
   g.direction = 'ltr';
-  say('amirshaul.online/game', 60, 1310, 40, 'left', 800, false, 420);
+  say(link, 60, 1310, 40, 'left', 800, false, 420);
   return new Promise((ok, no) => { c.toBlob((b) => (b ? ok(b) : no(new Error('blob'))), 'image/jpeg', 0.9); });
 }

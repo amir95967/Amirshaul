@@ -1,0 +1,37 @@
+/* What the nine games add to the look of the first one */
+body { --g: 1; }
+#name { font-size: min(9.6vw, 19svh); text-wrap: balance; }
+.mid { display: grid; align-items: center; } #goal { justify-self: center; padding: 5px 16px; background: var(--glass); color: var(--w); border: var(--rim); backdrop-filter: blur(10px); border-radius: 11px; font-weight: 800; font-size: 17px; line-height: 1.35; text-align: center; font-variant-numeric: tabular-nums; } #goal:empty { display: none; }
+#goal b { color: var(--y); font-weight: 900; } .way + #goal { grid-row: 1; } .way:not([hidden]) + #goal { grid-row: 2; font-size: 15px; padding: 2px 12px; margin-top: -10px; }
+.way .wire { top: 8px; } .way b { top: 1px; } .way u { top: 9px; } .way { height: 40px; }
+#rivals { grid-column: 1 / -1; display: grid; gap: 4px; justify-items: start; margin: 0; padding: 0; list-style: none; } #rivals li { display: flex; gap: 8px; align-items: center; padding: 2px 11px; background: var(--glass); color: var(--w); border: var(--rim); border-radius: 9px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; } #rivals i { width: 11px; height: 11px; border-radius: 50%; } #rivals b { font-weight: 900; }
+body:not([data-mode=run]) :is(#pads, #stick, #extra) { display: none; }
+.pad { position: fixed; bottom: calc(var(--b) + var(--py, 0px)); display: grid; place-content: center; min-width: 88px; height: 88px; padding: 0 10px; background: var(--glass); color: var(--w); border: 2px solid rgb(255 255 255 / .42); backdrop-filter: blur(8px); border-radius: 26px; font-weight: 900; font-size: 18px; touch-action: none; overflow: hidden; }
+.pad.on { background: var(--y); color: var(--ink); border-color: var(--y); } .pad i { position: absolute; inset: auto 0 0; height: 7px; background: var(--y); transform-origin: 100% 50%; } .pad.on i { background: var(--ink); } .pad:disabled { opacity: .35; }
+.pad.r { right: calc(var(--s) + var(--px, 0px)); } .pad.l { left: calc(var(--s) + var(--px, 0px)); }
+@media (pointer: fine) { .pad:not(.all) { display: none; } }
+#stick { position: fixed; width: 124px; height: 124px; margin: -62px; border-radius: 50%; border: 2px solid rgb(255 255 255 / .4); background: rgb(15 16 18 / .3); pointer-events: none; } #stick i { position: absolute; inset: 0; margin: auto; width: 54px; height: 54px; border-radius: 50%; background: rgb(255 201 38 / .92); }
+#extra { position: fixed; inset: 0; pointer-events: none; } #extra > * { position: absolute; }
+
+/* ---- stages ---- */
+#levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; max-width: 640px; }
+#levels button { position: relative; display: grid; align-content: space-between; gap: 2px; min-height: 104px; padding: 10px 12px; border: 0; border-radius: 14px; background: #17181a; color: var(--w); text-align: start; line-height: 1.15; }
+#levels small { font-size: 14px; font-weight: 700; } #levels b { font-weight: 900; font-stretch: 78%; font-size: 24px; line-height: 1.02; } #levels em { font-style: normal; color: var(--y); font-size: 17px; letter-spacing: .08em; line-height: 1; } #levels em span { color: rgb(255 255 255 / .28); }
+#levels [aria-checked=true] { box-shadow: inset 0 0 0 5px var(--w); } #levels button:disabled { opacity: .5; cursor: default; } #levels button:focus-visible { outline-offset: 2px; }
+#far { font-size: 17px !important; font-weight: 700; margin-top: 12px !important; }
+#stars { font-size: 40px !important; line-height: 1 !important; color: var(--y); letter-spacing: .1em; margin: 0 0 6px !important; } #stars span { color: rgb(255 255 255 / .22); } #stars:empty { display: none; }
+#p-how { font-size: 16px; } #cam.plain::before, #cam.plain::after { display: none; }
+#over .acts .line { flex: 1 1 20%; } .rows .pts { color: var(--y); } .rows .me .pts { color: var(--ink); }
+#r-rows + p b { font-variant-numeric: tabular-nums; }
+body[data-tab=solo] #name { font-size: min(6.4vw, 13svh); }
+
+@media (max-aspect-ratio: 1/1) {
+  #name { font-size: min(19vw, 11.5svh); } body[data-tab=solo] #name { font-size: min(12.5vw, 84px); }
+  .screen::before { height: calc(40px + max(30svh, 150px + 1.05 * min(19vw, 11.5svh))); }
+  #levels { margin: 0 !important; max-width: none; gap: 7px; } #levels button { min-height: clamp(84px, 12svh, 130px); padding: 9px 10px; background: rgb(15 16 18 / .86); box-shadow: 0 0 0 1px rgb(255 255 255 / .3); } #levels b { font-size: clamp(18px, 5.1vw, 28px); } #levels [aria-checked=true] { box-shadow: 0 0 0 4px var(--y); }
+  #far { margin: 0 !important; justify-self: center; max-width: none; padding: 7px 16px; background: rgb(15 16 18 / .82); color: var(--w); border: var(--rim); border-radius: 11px; }
+}
+@media (max-height: 460px) { #name { font-size: min(8vw, 20svh); } #levels { margin-top: 8px; } #levels button { min-height: 58px; padding: 6px 9px; } #levels b { font-size: 17px; } #levels small { font-size: 12.5px; } .pad { height: 70px; min-width: 76px; } #rivals { grid-auto-flow: column; justify-content: start; } #stars { font-size: 26px !important; } }
+@media (min-width: 1800px) { #levels { max-width: 860px; } #levels button { min-height: 150px; } #levels b { font-size: 34px; } #levels small { font-size: 18px; } }
+.map { left: calc(var(--s) + 2px); top: 128px; width: 118px; height: 118px; overflow: visible; } .map polyline { fill: none; stroke: rgb(255 255 255 / .75); stroke-width: 4; stroke-linejoin: round; paint-order: stroke; filter: drop-shadow(0 0 3px rgb(0 0 0 / .6)); } .map circle { stroke: #101113; stroke-width: 1.2; }
+@media (max-height: 460px) { .map { top: 78px; width: 84px; height: 84px; } }

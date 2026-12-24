@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <title>%TITLE% | המשחקים של אמיר שאול</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="%LINE% לבד או עם חברים, בדפדפן." />
+    <link rel="canonical" href="https://www.amirshaul.online/games/%ID%" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="he_IL" />
+    <meta property="og:url" content="https://www.amirshaul.online/games/%ID%" />
+    <meta property="og:title" content="%TITLE% | המשחקים של אמיר שאול" />
+    <meta property="og:description" content="%LINE% לבד או עם חברים." />
+    <meta property="og:image" content="https://www.amirshaul.online/race/3/share-%ID%.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#17181A" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23FFC926'/%3E%3Cpath d='M6 9h20v13h-5v4H11v-4H6z' fill='%23151515'/%3E%3C/svg%3E" />
+    <link rel="preload" href="/fonts/hebrew.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/game/game.css" />
+    <link rel="stylesheet" href="/src/arcade/play.css" />
+  </head>
+  <body data-mode="menu" data-game="%ID%">
+    <canvas id="view" aria-label="%TITLE%, משחק תלת־ממדי" role="img"></canvas>
+
+    <div id="hud">
+      <button id="pause" type="button" aria-label="הפסקה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M17 5v14" /></svg></button>
+      <div class="mid"><div class="way" aria-hidden="true" hidden><div class="wire"><i></i></div><b></b></div><p id="goal"></p></div>
+      <button id="mute" type="button" aria-label="צליל" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h4l5 4v-13l-5 4z" /><path class="on" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /><path class="off" d="M17 9.5l5 5M22 9.5l-5 5" /></svg></button>
+      <p class="score"><span id="score">0</span><small id="sub"></small></p>
+      <ul id="rivals" aria-hidden="true"></ul>
+    </div>
+    <div id="extra" aria-hidden="true"></div>
+    <div id="pads"></div>
+    <div id="stick" hidden aria-hidden="true"><i></i></div>
+
+    <div id="flash" aria-hidden="true"></div>
+    <div id="count" aria-live="assertive" hidden></div>
+    <div id="toast" aria-live="polite"></div>
+    <div id="pop" aria-hidden="true"></div>
+    <div id="talks" aria-live="polite"></div>
+    <div id="hint" hidden><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 54V12M14 29l18-18 18 18" /></svg><p></p></div>
+
+    <!-- After one's own end, while the others are still playing -->
+    <div id="cam" class="plain" hidden>
+      <div class="who" id="cam-who">
+        <p><span id="cam-name"></span><small id="cam-at"></small></p>
+        <div class="acts"><button id="cam-prev" class="line" type="button">הקודם</button><button id="cam-next" class="line" type="button">הבא</button><button id="cam-home" class="line" type="button">בית</button></div>
+        <div class="says" role="group" aria-label="תגובה מהירה"></div>
+      </div>
+    </div>
+
+    <main id="menu" class="screen">
+      <a class="home" href="/games">כל המשחקים</a>
+      <div>
+        <h1 id="name">%TITLE%</h1>
+        <nav id="tabs" aria-label="מסך הבית">
+          <button type="button" id="tab-home" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5.5v-6h-5v6H4z" /></svg>בית</button>
+          <button type="button" id="table"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 16v5M7 4h10v5a5 5 0 0 1-10 0zM7 6H3.5c0 3 1.5 4.5 3.8 4.700M17 6h3.500c0 3-1.5 4.5-3.8 4.7" /></svg>טבלה</button>
+          <button type="button" id="tab-solo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="3.8" /><path d="M4.5 21c.5-5 3.5-7.5 7.5-7.500s7 2.5 7.5 7.5" /></svg>משחק יחיד</button>
+          <button type="button" id="friends" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="8" r="3.4" /><circle cx="16.5" cy="9" r="2.7" /><path d="M2 20.500c.4-4.6 3-6.7 6.5-6.700s6.1 2.1 6.5 6.700M16 14.300c3.4-.3 5.6 1.7 6 5.2" /></svg>משחק בקבוצה</button>
+        </nav>
+        <div id="t-home">
+          <p>%LINE%</p>
+          <div class="low"><button id="play" class="big" type="button" disabled>טוען...</button>
+          <p id="far"></p></div>
+        </div>
+        <div id="t-solo" hidden>
+          <div id="levels" role="radiogroup" aria-label="באיזה שלב?"></div>
+          <button id="go" class="big" type="button">מתחילים</button>
+        </div>
+        <p class="how touch"></p>
+        <p class="how keys"></p>
+      </div>
+    </main>
+
+    <section id="paused" class="card" role="dialog" aria-modal="true" aria-labelledby="p-t" hidden>
+      <h2 id="p-t">הפסקה</h2>
+      <div class="acts"><button id="resume" class="big" type="button">ממשיכים</button><button class="line restart" type="button">מההתחלה</button><button class="line to-home" type="button">בית</button></div>
+      <p id="p-how"></p>
+    </section>
+
+    <section id="over" class="card" role="dialog" aria-modal="true" aria-labelledby="o-t" hidden>
+      <p id="stars" role="img"></p>
+      <h2 id="o-t"></h2>
+      <p id="o-p"></p>
+      <dl class="sums"></dl>
+      <form class="name" hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
+      <div class="acts"><button id="again" class="big" type="button"></button><button id="retry" class="line" type="button">שוב</button><button class="line see" type="button">הטבלה</button><button class="line shot" type="button">שיתוף</button><button class="line to-home" type="button">בית</button></div>
+      <a class="talk" href="https://form.amirshaul.online">או פשוט דברו איתי</a>
+    </section>
+
+    <section id="room" class="card" role="dialog" aria-modal="true" aria-labelledby="r-t" hidden>
+      <h2 id="r-t">משחק בקבוצה</h2>
+      <form id="r-new">
+        <fieldset id="r-sizes"><legend>כמה אנשים?</legend><label><input type="radio" name="size" value="2" checked /><span>2</span></label><label><input type="radio" name="size" value="3" /><span>3</span></label><label><input type="radio" name="size" value="4" /><span>4</span></label></fieldset>
+        <label class="field">איך קוראים לכם?<input id="r-name" maxlength="14" autocomplete="nickname" enterkeyhint="go" required /></label>
+        <p id="r-what"></p>
+        <p id="r-say" role="status"></p>
+        <div class="acts"><button id="r-go" class="big" type="submit">פותחים חדר</button><button id="r-have" class="line" type="button">יש לי קוד</button><button class="line shut" type="button">בית</button></div>
+      </form>
+      <form id="r-join" hidden>
+        <label class="field">קוד החדר<input id="r-key" maxlength="8" autocomplete="off" autocapitalize="characters" enterkeyhint="go" dir="ltr" required /></label>
+        <p id="r-no" role="status"></p>
+        <div class="acts"><button class="big" type="submit">ממשיכים</button><button id="r-back" class="line" type="button">חזרה</button></div>
+      </form>
+      <div id="r-wait" hidden>
+        <p>קוד החדר: <bdi id="r-code"></bdi></p>
+        <ol id="r-people" class="rows"></ol>
+        <p id="r-hint"></p>
+        <div class="acts"><button id="r-share" class="big" type="button">שליחת קישור לחברים</button><button id="r-start" class="line" type="button" hidden>מתחילים</button><button class="line shut" type="button">בית</button></div>
+      </div>
+      <div id="r-table" hidden>
+        <ol id="r-rows" class="rows"></ol>
+        <p id="r-more"></p>
+        <div class="says" role="group" aria-label="תגובה מהירה"></div>
+        <div class="acts"><button id="r-again" class="big" type="button">מרוץ חוזר</button><button id="r-leave" class="line" type="button">בית</button></div>
+      </div>
+    </section>
+
+    <section id="board" class="card" role="dialog" aria-modal="true" aria-labelledby="b-t" hidden>
+      <h2 id="b-t">טבלת השיאים</h2>
+      <ol class="rows"></ol>
+      <p id="b-sum"></p>
+      <div class="acts"><button class="line shut" type="button">סגירה</button></div>
+    </section>
+
+    <section id="sorry" class="card" hidden>
+      <h2>המשחק לא עולה כאן</h2>
+      <p>הדפדפן הזה לא תומך בתלת־ממד. נסו בדפדפן או במכשיר אחר.</p>
+      <div class="acts"><a class="big" href="/games">כל המשחקים</a></div>
+    </section>
+    <noscript><p style="position:fixed;inset:0;display:grid;place-content:center;background:#FFC926">המשחק צריך JavaScript כדי לרוץ.</p></noscript>
+    <script type="module" src="/src/arcade/shell.js"></script>
+  </body>
+</html>
