@@ -1,5 +1,6 @@
 // Penalties: once at the spot, once between the posts.
 import { COLOURS, Kit, Sparks, THREE, clamp, from, mat, mix, rng, smooth } from '../stage.js';
+import { count } from '../list.js';
 import { breathe } from '../../game/mats.js';
 import { Body, Crowd, pose } from '../../game/people.js';
 import { stand } from '../stands.js';
@@ -399,7 +400,7 @@ export default class Penalty {
     const me = this.self;
     const g = this.goals[me];
     const s = this.stops[me];
-    if (!this.set.solo) { this.shell.finish({ ok: true, stars: 1, points: Math.min(2600, g * 200 + s * 250), v: g + s + g / 100, text: `${g} שערים, ${s} הצלות`, title: '', lines: [] }); return; }
+    if (!this.set.solo) { this.shell.finish({ ok: true, stars: 1, points: Math.min(2600, g * 200 + s * 250), v: g + s + g / 100, text: `${count(g, 'שער אחד', 'שערים')}, ${count(s, 'הצלה אחת', 'הצלות')}`, title: '', lines: [] }); return; }
     const o = this.goals[1];
     const ok = g > o;
     const stars = !ok ? 0 : g - o >= 3 ? 3 : g - o === 2 ? 2 : 1;

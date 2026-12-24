@@ -40,3 +40,12 @@ body[data-tab=solo] #name { font-size: min(6.4vw, 13svh); }
 #pad-spin, #pad-eye { min-width: 90px; height: 58px; border-radius: 16px; font-size: 15px; }
 .plan { background: rgb(6 8 10 / .72); border-radius: 10px; padding: 6px; } .plan .floor { fill: rgb(255 255 255 / .34); } .plan circle { stroke: none; }
 #name.long { font-size: min(7.6vw, 15.5svh); } @media (max-aspect-ratio: 1/1) { #name.long { font-size: min(15.5vw, 10svh); } } body[data-tab=solo] #name.long { font-size: min(5.6vw, 12svh); } @media (max-aspect-ratio: 1/1) { body[data-tab=solo] #name.long { font-size: min(11.5vw, 78px); } }
+/* With friends their results stand under the score, so what is announced comes under them. */
+@media (max-aspect-ratio: 1/1) {
+  body[data-mode=run]:has(#rivals li) #toast { top: calc(var(--t) + 236px); }
+  /* The table needs all the height there is: the names go in one row. */
+  body[data-game=pool] #rivals { display: flex; flex-wrap: wrap; } body[data-game=pool] #rivals li { padding: 1px 9px; gap: 6px; font-size: 14px; } body[data-game=pool] #rivals span { max-width: 4.8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body[data-game=pool][data-mode=run]:has(#rivals li) #toast { top: calc(var(--t) + 152px); }
+  body:has(.pad) #hint { bottom: calc(var(--b) + 104px); }
+}
+@media (max-height: 460px) and (min-aspect-ratio: 1/1) { .pull { top: 61%; height: 56svh; } body:has(.pad) #hint { max-width: 44vw; font-size: 15px; padding: 8px 16px; bottom: calc(var(--b) + 10px); } body:has(#toast .ch) #rivals { opacity: 0; } body[data-game=dark] #hint { right: 340px; left: 16px; margin: 0 0 0 auto; max-width: none; width: fit-content; } #rivals span { max-width: 5.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }

@@ -1,5 +1,6 @@
 // The server hall after the power has gone: a lamp, a maze of racks, and something made of cables.
 import { COLOURS, Kit, Sparks, THREE, air, clamp, from, mat, mix, rng, smooth, tag } from '../stage.js';
+import { count } from '../list.js';
 import { breathe } from '../../game/mats.js';
 import { Monster } from '../../game/monster.js';
 import { Crowd } from '../../game/people.js';
@@ -422,7 +423,7 @@ export default class Dark {
     const points = Math.min(3000, done * 190 + (ok ? 400 + quick + (set.solo ? (this.lives - 1) * 170 : 150) : 0) + me.freed * 100);
     const stars = !ok ? 0 : !me.caught && this.time < this.o.par * 1.15 ? 3 : me.caught < 2 ? 2 : 1;
     const t = `${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`;
-    this.end = { ok, stars, points, title: ok ? (stars === 3 ? 'בלי להשאיר עקבות' : 'יצאתם!') : set.solo ? 'הכבלים ניצחו' : 'כולם נתפסו', note: ok ? (set.level === 5 ? 'כל השרתים דולקים. אפשר ללכת הביתה.' : 'קומה אחת פחות. הבאה חשוכה יותר.') : 'פנס כבוי והליכה שקטה: ככה הוא מתקשה למצוא אתכם.', lines: [['שרתים', `${done} מתוך ${n}`], ['זמן', t], ['נתפסתם', me.caught]], v: me.fixes * 100 + me.freed * 80 + (ok ? 150 : 0) - me.caught * 25, text: `${me.fixes} תיקונים${me.freed ? `, ${me.freed} שחרורים` : ''}` };
+    this.end = { ok, stars, points, title: ok ? (stars === 3 ? 'בלי להשאיר עקבות' : 'יצאתם!') : set.solo ? 'הכבלים ניצחו' : 'כולם נתפסו', note: ok ? (set.level === 5 ? 'כל השרתים דולקים. אפשר ללכת הביתה.' : 'קומה אחת פחות. הבאה חשוכה יותר.') : 'פנס כבוי והליכה שקטה: ככה הוא מתקשה למצוא אתכם.', lines: [['שרתים', `${done} מתוך ${n}`], ['זמן', t], ['נתפסתם', me.caught]], v: me.fixes * 100 + me.freed * 80 + (ok ? 150 : 0) - me.caught * 25, text: `${count(me.fixes, 'תיקון אחד', 'תיקונים')}${me.freed ? `, ${count(me.freed, 'שחרור אחד', 'שחרורים')}` : ''}` };
     this.told = false;
     this.over = ok ? 0.4 : 0;
     shell.hint('');

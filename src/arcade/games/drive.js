@@ -284,7 +284,7 @@ export default class Drive {
       me.draft = mix(me.draft || 0, draft, Math.min(1, dt * 3));
       if (me.burn <= 0) me.nitro = Math.min(1, me.nitro + (me.drift ? 0.17 * dt : 0) + me.draft * 0.13 * dt + 0.012 * dt);
       if (me.drift) { this.slide += me.v * Math.abs(me.psi - me.phi) * dt; this.held = (this.held || 0) + dt; if (this.held > 1.1 && !this.said) { this.said = true; shell.pop('דריפט!'); } } else { this.held = 0; this.said = false; }
-      for (const c of this.cars) { const lap = Math.floor(c.s / this.road.L) + 1; if (c === me && lap > c.lap && lap <= this.laps) { shell.toast(lap === this.laps ? 'הקפה אחרונה!' : `הקפה ${lap}`); shell.sound.play('skill'); } c.lap = Math.max(1, lap); if (c.s >= this.goal && !c.done) { c.done = this.t; if (c === me) this.home(); } }
+      for (const c of this.cars) { const lap = Math.floor(c.s / this.road.L) + 1; if (c === me && lap > c.lap && lap <= this.laps) { shell.toast(lap === this.laps ? 'הקפה אחרונה!' : `הקפה ${lap}`); shell.sound.play('skill'); } c.lap = Math.max(1, lap); if (c.s >= this.goal && !c.done) { c.done = c === me ? shell.time(this.t) : this.t; if (c === me) this.home(); } }
       if (this.end) { this.over += dt; if (this.over > 2.2 && !this.told) { this.told = true; shell.finish(this.end); } }
     } else if (!this.set) return;
     for (const c of this.cars) this.put(c, dt, live);
@@ -302,7 +302,7 @@ export default class Drive {
 
   home() {
     const place = this.order.indexOf(this.me) + 1;
-    const t = this.t;
+    const t = this.me.done;
     const slide = Math.min(500, Math.round(this.slide * 0.55));
     const par = (this.goal / this.o.ai[0]) * 1.12;
     const quick = Math.round(clamp((par - t) / par, 0, 0.14) * 5000);
@@ -385,6 +385,12 @@ export default class Drive {
     this.stage.focus(p.x, p.y, p.z);
     this.o = STAGES[this.built];
     this.lights(p.x, p.y, p.z, p.h);
+    // For the picture on the start screen the car stands under a light of its own.
+    if (this.o.lamp && this.built > 0) {
+      const { scene } = this.stage;
+      scene.environmentIntensity = Math.max(scene.environmentIntensity, 3.1);
+      if (this.beam) { this.beam.intensity = 95; this.beam.position.set(camera.position.x + Math.cos(a) * 3.5, p.y + 5.2, camera.position.z + Math.sin(a) * 3.5); this.beam.target.position.set(p.x, p.y + 0.4, p.z); }
+    }
     if (this.drops) this.drops.visible = false;
   }
 

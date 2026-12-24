@@ -242,6 +242,9 @@ class Shell {
 
   get boss() { return !this.room || this.room.boss === this.room.me; }
 
+  // Seconds since the start. With friends the clock on the wall counts: a page that was stuck for a moment is not ahead for it.
+  time(t) { return this.room && this.started ? Math.max(t, (performance.now() - this.count) / 1000) : t; }
+
   gone(i) { return !!this.room?.race && this.room.lost(this.room.race.m[i]); }
 
   // The stage is over for this player.

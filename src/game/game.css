@@ -200,6 +200,8 @@ body[data-mode=over] .rec { top: var(--t); }
 .closet button { min-height: 54px; padding: 6px 14px; background: none; border: 0; border-radius: 11px; text-align: start; color: inherit; } .closet button:disabled { opacity: .62; cursor: default; } .closet [aria-pressed=true] { background: var(--y); color: var(--ink); }
 .flip { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 14px; } .flip button { min-height: 46px; background: rgb(255 255 255 / .1); color: var(--w); border: 0; border-radius: 11px; font-weight: 800; font-size: 17px; } .flip [aria-pressed=true] { background: var(--w); color: var(--ink); }
 #board .flip + .rows { margin-top: 10px; }
+/* A long table moves inside its card, so that the way out is always there. */
+#board:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; } #board > * { flex: none; } #board .rows { flex: 0 1 auto; min-height: 96px; overflow-y: auto; overscroll-behavior: contain; }
 #r-key { text-transform: uppercase; letter-spacing: .14em; text-align: center; font-size: 24px; }
 body[data-card=closet] #menu::before, body[data-card=closet] #menu > * { opacity: .001; } body[data-card=closet] #locker { margin-inline: clamp(16px, 5vw, 90px) auto; }
 #r-no { color: var(--y); font-weight: 700; } #r-no:empty { display: none; }
@@ -235,7 +237,7 @@ body[data-card=closet] #menu::before, body[data-card=closet] #menu > * { opacity
   #win { display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; padding: calc(var(--t) + 3svh) 16px 0; }
   #win h2 { font-size: min(17vw, 12svh); }
   #win h2 + p { margin-top: 14px; }
-  #win .acts, .sums { justify-content: center; }
+  #win .acts, #win .sums { justify-content: center; }
   #win .acts { margin: 16px 0 12px; gap: 8px; }
   #win .big { flex: 1 1 100%; max-width: 420px; }
   #win .line { font-size: 16px; padding: 0 14px; min-height: 50px; }
@@ -293,7 +295,7 @@ body[data-mode=over] #toast { top: calc(var(--t) + 40px) !important; }
 @media (max-height: 460px) { body[data-card=closet] #locker { width: min(52vw, 460px); } #how h2 { font-size: 30px; } #how .ways { margin-top: 8px; } #how .acts { position: sticky; bottom: -16px; margin-inline: -20px; padding: 8px 20px 16px; background: #17181b; } #how .big { min-height: 46px; } }
 
 /* ---- the host, and a line that fell ---- */
-.kick { min-height: 34px; padding: 0 12px; background: rgb(255 255 255 / .13); color: inherit; border: 0; border-radius: 9px; font-size: 14.5px; font-weight: 800; }
+.kick { position: relative; min-height: 34px; padding: 0 12px; background: rgb(255 255 255 / .13); color: inherit; border: 0; border-radius: 9px; font-size: 14.5px; font-weight: 800; } .kick::after { content: ""; position: absolute; inset: -6px -5px; }
 #r-stage { margin-top: 12px; } #r-stage span { min-height: 46px; font-size: 17px; }
 #net { position: fixed; z-index: 9; top: calc(var(--t) + 120px); inset-inline: var(--s); margin: auto; width: max-content; max-width: calc(100% - 2 * var(--s)); padding: 9px 20px; background: var(--red); color: var(--w); border-radius: 12px; font-weight: 800; }
 #cam-me { font-weight: 800; color: var(--y); } #cam-me:empty { display: none; }

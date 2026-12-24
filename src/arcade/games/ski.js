@@ -413,13 +413,12 @@ export default class Ski {
     if (!me.done) return;
     const share = me.got / this.S.gates.length;
     const missed = this.S.gates.length - me.got;
-    const { set } = this;
     if (me.over === 'home') {
       const spare = Math.round(Math.min(165, me.lead) * 1.8);
       const points = Math.min(4300, me.points + spare);
       const stars = share >= 0.88 && !me.crashes ? 3 : share >= 0.6 ? 2 : 1;
-      const t = me.t + missed * 2;
-      this.end = { ok: true, stars, points, title: stars === 3 ? 'ירידה מושלמת' : 'למטה, בשלום', note: stars === 3 ? 'המפולת עוד מחפשת אתכם.' : 'בלי נפילות ועם כמעט כל השערים: שלושה כוכבים.', lines: [['שערים', `${me.got} מתוך ${this.S.gates.length}`], ['קפיצות', me.jumps], ['זמן', clock(me.t)]], v: 1e5 - t, text: missed && !set.solo ? `${clock(t)} כולל ${missed * 2} שניות על שערים` : clock(t) };
+      const t = shell.time(me.t) + missed * 2;
+      this.end = { ok: true, stars, points, title: stars === 3 ? 'ירידה מושלמת' : 'למטה, בשלום', note: stars === 3 ? 'המפולת עוד מחפשת אתכם.' : 'בלי נפילות ועם כמעט כל השערים: שלושה כוכבים.', lines: [['שערים', `${me.got} מתוך ${this.S.gates.length}`], ['קפיצות', me.jumps], ['זמן', clock(me.t)]], v: 1e5 - t, text: clock(t) };
       shell.toast('סיום!', 'ch', 2200);
       shell.sound.play('chapter');
     } else {

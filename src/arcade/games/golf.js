@@ -1,5 +1,6 @@
 // Miniature golf between water heaters and aerials, on the roofs of Tel Aviv.
 import { COLOURS, Kit, Sparks, THREE, clamp, from, mat, mix, rng, smooth, tag, turnTo } from '../stage.js';
+import { count } from '../list.js';
 import { crown, shade } from '../../game/kit.js';
 import { breathe } from '../../game/mats.js';
 import { CUP, Course, HOLES, R, STEP } from '../sim/golf.js';
@@ -313,7 +314,7 @@ export default class Golf {
     this.sparks.step(dt);
     this.camera(dt);
     shell.hud({ score: this.strokes, sub: this.strokes === 1 ? 'חבטה' : 'חבטות', goal: this.goal });
-    if (!this.set.solo) shell.board([[this.set.me, `${this.total} חבטות`], ...this.others.map((q) => [q.i, `${q.total} חבטות · גומה ${Math.max(1, q.h % 3 + 1)}`])]);
+    if (!this.set.solo) shell.board([[this.set.me, count(this.total, 'חבטה אחת', 'חבטות')], ...this.others.map((q) => [q.i, `${count(q.total, 'חבטה אחת', 'חבטות')} · גומה ${Math.max(1, q.h % 3 + 1)}`])]);
   }
 
   get total() { return this.scores.reduce((a, b) => a + b, 0) + (this.phase === 'in' || this.phase === 'end' ? 0 : this.strokes); }
@@ -341,7 +342,7 @@ export default class Golf {
     const s = this.scores.reduce((a, b) => a + b, 0);
     const ok = s <= pars + 4;
     const stars = !ok ? 0 : s < pars ? 3 : s <= pars + 1 ? 2 : 1;
-    this.shell.finish({ ok, stars, points: this.points, title: s < pars ? `${pars - s} מתחת לפאר` : s === pars ? 'בדיוק פאר' : `${s - pars} מעל הפאר`, note: ok ? (stars === 3 ? 'השכנים מוחאים כפיים מהחלון.' : 'מתחת לפאר שווה שלושה כוכבים.') : `כדי לעבור צריך עד ${pars + 4} חבטות.`, lines: [['חבטות', s], ['פאר', pars], ['לפי גומה', this.scores.join(' · ')]], v: -s * 100 + this.points / 100, text: `${s} חבטות` });
+    this.shell.finish({ ok, stars, points: this.points, title: s < pars ? `${pars - s} מתחת לפאר` : s === pars ? 'בדיוק פאר' : `${s - pars} מעל הפאר`, note: ok ? (stars === 3 ? 'השכנים מוחאים כפיים מהחלון.' : 'מתחת לפאר שווה שלושה כוכבים.') : `כדי לעבור צריך עד ${pars + 4} חבטות.`, lines: [['חבטות', s], ['פאר', pars], ['לפי גומה', this.scores.join(' · ')]], v: -s * 100 + this.points / 100, text: count(s, 'חבטה אחת', 'חבטות') });
   }
 
   /* ---- the picture ---- */

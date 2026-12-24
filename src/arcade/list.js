@@ -53,3 +53,6 @@ export const NEW = GAMES.filter((g) => g.levels);
 export const ARCADE = 1; // the version of these games; a page opened long ago has another number
 // How many points a place is worth in the cup of a group.
 export const CUP = [10, 6, 4, 2];
+
+// A number with its noun: one has a form of its own in Hebrew.
+export const count = (n, one, more) => (n === 1 ? one : `${n} ${more}`);
