@@ -51,6 +51,7 @@ class Shell {
   async open() {
     document.title = `${info.title} | המשחקים של אמיר שאול`;
     $('#name').textContent = info.title;
+    $('#name').classList.toggle('long', info.title.length > 9);
     $('#t-home > p').textContent = info.line;
     $('.how.touch').textContent = info.touch;
     $('.how.keys').textContent = info.keys;

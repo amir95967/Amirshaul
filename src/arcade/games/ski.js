@@ -424,7 +424,7 @@ export default class Ski {
       shell.sound.play('chapter');
     } else {
       this.end = { ok: false, stars: 0, points: Math.min(4300, Math.round(me.points * 0.6)), title: 'המפולת תפסה אתכם', note: 'ידיים מהמקשים: ישר זה הכי מהיר. לפנות מוקדם ובעדינות.', lines: [['הגעתם עד', `${Math.round((me.s / this.S.long) * 100)}%`], ['שערים', me.got], ['נפילות', me.crashes || 0]], v: me.s, text: `${Math.round(me.s)} מ׳` };
-      shell.sound.play('roar');
+      shell.sound.play('rock');
       this.shake = 1;
       shell.buzz(120);
     }
