@@ -29,9 +29,9 @@ export class Social {
     document.querySelectorAll('.says').forEach((box) => box.replaceChildren(...SAYS.map((t, i) => { const b = el('button', '', t); b.type = 'button'; b.addEventListener('click', () => this.room?.say(i)); return b; })));
     $('#r-start').addEventListener('click', () => this.room?.start());
     $('#r-share').addEventListener('click', () => this.invite());
+    $('#r-copy').addEventListener('click', () => this.copy());
     $('#r-again').addEventListener('click', () => this.room?.start());
     $('#r-leave').addEventListener('click', () => this.leave());
-    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#board').hidden) this.shut(); });
     addEventListener('pagehide', () => this.room?.close());
     this.code = readCode(new URLSearchParams(location.search).get('room'));
   }
@@ -89,7 +89,8 @@ export class Social {
     const button = f.querySelector('button');
     const say = f.querySelector('p');
     const name = cleanName(input.value);
-    if (!name) { say.textContent = 'צריך שם של 2 עד 14 אותיות, בלי קללות.'; input.focus(); return; }
+    if (!name) { say.textContent = 'צריך שם של 2 עד 14 אותיות, בלי קללות.'; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
+    input.removeAttribute('aria-invalid');
     input.value = name;
     this.game.saved.name = name;
     this.game.save();
@@ -126,14 +127,16 @@ export class Social {
     $('#r-go').textContent = joining ? 'נכנסים לחדר' : 'פותחים חדר';
     $('#r-go').disabled = false;
     $('#r-say').textContent = '';
-    $('#r-name').value = this.game.saved.name || '';
+    $('#r-name').value = this.game.saved.nick || '';
+    $('#r-name').removeAttribute('aria-invalid');
     if (matchMedia('(pointer: fine)').matches) $('#r-name').focus({ preventScroll: true });
   }
 
   async create() {
     const name = cleanName($('#r-name').value);
-    if (!name) { $('#r-say').textContent = 'צריך שם של 2 עד 14 אותיות, בלי קללות.'; $('#r-name').focus(); return; }
-    this.game.saved.name = name;
+    if (!name) { $('#r-say').textContent = 'צריך שם של 2 עד 14 אותיות, בלי קללות.'; $('#r-name').setAttribute('aria-invalid', 'true'); $('#r-name').focus(); return; }
+    $('#r-name').removeAttribute('aria-invalid');
+    this.game.saved.nick = name;
     this.game.save();
     $('#r-go').disabled = true;
     $('#r-go').textContent = 'מתחברים...';
@@ -167,7 +170,7 @@ export class Social {
   arrive() {
     if (!this.code) return;
     this.openRoom();
-    if (this.before(this.code).id && cleanName(this.game.saved.name)) this.create();
+    if (this.before(this.code).id && cleanName(this.game.saved.nick)) this.create();
   }
 
   forget() { this.code = ''; try { sessionStorage.removeItem('race-me'); } catch { /* private mode */ } this.address(''); }
@@ -183,6 +186,19 @@ export class Social {
       if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'מירוץ החיים', text, url: this.link });
       else { await navigator.clipboard.writeText(this.link); $('#r-share').textContent = 'הקישור הועתק'; setTimeout(() => { $('#r-share').textContent = 'שליחת קישור לחברים'; }, 2500); }
     } catch { /* closed without sharing */ }
+  }
+
+  async copy() {
+    const b = $('#r-copy');
+    try { await navigator.clipboard.writeText(this.room.code); b.textContent = 'הועתק'; } catch {
+      // Without permission to copy, the code is at least marked and ready for it.
+      const r = document.createRange();
+      r.selectNodeContents($('#r-code'));
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      b.textContent = 'הקוד מסומן';
+    }
+    setTimeout(() => { b.textContent = 'העתקה'; }, 2500);
   }
 
   show() {
@@ -225,7 +241,8 @@ export class Social {
       else li.append(el('i'), el('span', 'who', 'מקום פנוי'));
       return li;
     }));
-    button('#r-start', here > 1 && !room.late);
+    button('#r-start', true, here < 2 || room.late);
+    $('#r-start').textContent = here < 2 ? 'מתחילים (צריך עוד אחד)' : here < room.size ? `מתחילים עם ${here}` : 'מתחילים';
     $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : old ? `אצל ${old} פתוחה גרסה ישנה של המשחק. צריך לרענן שם את הדף.` : room.late ? 'יש עכשיו מרוץ בחדר. תיכנסו לסיבוב הבא.' : here === room.size ? 'מתחילים מיד...' : all.length === room.size ? 'המרוץ יתחיל כשכולם יחזרו למסך.' : here > 1 ? 'אפשר להתחיל עכשיו, או לחכות שהחדר יתמלא.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.';
   }
 

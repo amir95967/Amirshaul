@@ -2,42 +2,42 @@
 export const CHAPTERS = [
   {
     id: 'school', years: '2013–2019', title: 'תיכון הרצוג, חולון', short: 'תיכון', role: 'תעודת בגרות מלאה',
-    speed: 12.5, hard: 0, lengths: [104, 74, 78],
+    speed: 12.5, hard: 0, lengths: [108, 78, 82, 86, 80],
     skills: ['בגרות מלאה'], ai: -1,
   },
   {
     id: 'army', years: '2020–2022', title: 'צה״ל', short: 'צה״ל', role: 'מנהל מערכות מידע ו‑SAP',
-    speed: 14.5, hard: 0.3, lengths: [76, 84, 80, 78],
+    speed: 14.5, hard: 0.3, lengths: [80, 84, 80, 78, 86, 82],
     skills: ['SAP', 'Active Directory', 'רשתות'], ai: -1,
   },
   {
     id: 'college', years: '2022–2024', title: 'מכללות אורט', short: 'אורט', role: 'הנדסאי תוכנה, Full Stack',
-    speed: 16.5, hard: 0.5, lengths: [82, 86, 84, 88],
+    speed: 16.5, hard: 0.5, lengths: [84, 86, 84, 88, 92, 86],
     skills: ['Full Stack', 'פיתוח תוכנה'], ai: 1,
   },
   {
     id: 'matrix', years: '2024–2025', title: 'Matrix', short: 'Matrix', role: 'IT Specialist ותמיכת סיסטם',
-    speed: 18.3, hard: 0.7, lengths: [88, 92, 90, 94],
+    speed: 18.3, hard: 0.7, lengths: [90, 92, 90, 94, 96, 92],
     skills: ['סיסטם', 'תמיכה טכנית', 'עבודה מרחוק'], ai: 1,
   },
   {
     id: 'kali', years: 'מ‑2025', title: 'קבוצת קלי', short: 'קלי', role: 'System Administrator',
-    speed: 20, hard: 0.9, lengths: [94, 98, 96, 100, 96],
+    speed: 20, hard: 0.9, lengths: [96, 98, 96, 100, 96, 102, 98, 100],
     skills: ['Microsoft 365', 'Entra ID', 'Exchange', 'AWS', 'PowerShell'], ai: 2,
   },
   // The way out of the past: a pier at sunrise with a door at its end.
   { id: 'next', years: 'מחר', title: 'התפקיד הבא', short: 'הבא', role: '', speed: 19, hard: 0, lengths: [], door: 92, skills: [], ai: -1 },
   {
     id: 'space', years: 'שלב 2', title: 'חלל', short: 'חלל', role: 'כבידה חלשה. עוד קפיצה באוויר מפעילה סילון',
-    speed: 18, hard: 0.8, lengths: [104, 100, 106, 102, 108, 100, 104, 108], door: 84, skills: [], ai: 4, phys: { g: 21, j: 9.1, slide: 0.86, room: 1.14, jet: true },
+    speed: 18, hard: 0.8, lengths: [104, 100, 106, 102, 108, 100, 104, 108, 102, 106, 104, 110, 104, 100, 108, 106], door: 84, skills: [], ai: [4, 11], phys: { g: 21, j: 9.1, slide: 0.86, room: 1.14, jet: true },
   },
   {
     id: 'sea', years: 'שלב 3', title: 'מתחת למים', short: 'ים', role: 'שוחים: למעלה מעל, למטה מתחת',
-    speed: 17.5, hard: 0.85, lengths: [102, 106, 100, 104, 108, 102, 106, 104], door: 84, skills: [], ai: 3, phys: { g: 20, j: 8.9, slide: 0.95, room: 1.14 }, solid: true,
+    speed: 17.5, hard: 0.85, lengths: [102, 106, 100, 104, 108, 102, 106, 104, 110, 104, 102, 108, 104, 106, 100, 108], door: 84, skills: [], ai: [3, 10], phys: { g: 20, j: 8.9, slide: 0.95, room: 1.14 }, solid: true,
   },
   {
     id: 'future', years: 'שלב 4', title: 'עיר העתיד', short: 'עתיד', role: 'הכי מהר שאפשר',
-    speed: 22, hard: 1, lengths: [104, 110, 106, 112, 108, 110, 106, 112], door: 96, skills: [], ai: 5,
+    speed: 22, hard: 1, lengths: [108, 110, 106, 112, 108, 110, 106, 112, 114, 108, 112, 110, 106, 114, 110, 112], door: 96, skills: [], ai: [5, 12],
   },
 ];
 
@@ -66,4 +66,4 @@ export function seedOf(day) { let h = 2166136261; for (const c of `life-race ${d
 
 export const TOTAL_SKILLS = CHAPTERS.reduce((n, c) => n + c.skills.length, 0);
 // Goes up whenever the rules change, so that a page opened long ago does not send runs of another game.
-export const RULES = 2;
+export const RULES = 3;

@@ -17,13 +17,14 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23FFC926'/%3E%3Cpath d='M6 9h20v13h-5v4H11v-4H6z' fill='%23151515'/%3E%3C/svg%3E" />
     <link rel="preload" href="/fonts/hebrew.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/src/game/game.css" />
+    <link rel="preload" href="/race/2/life.webp" as="image" />
   </head>
   <body data-mode="menu">
     <canvas id="view" aria-label="משחק ריצה תלת־ממדי" role="img"></canvas>
 
     <div id="hud">
       <button id="pause" type="button" aria-label="הפסקה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M17 5v14" /></svg></button>
-      <div class="way" aria-hidden="true"><div class="wire"><i></i></div><ol></ol><b></b></div>
+      <div class="way" aria-hidden="true"><div class="wire"><i></i></div><ol><li></li></ol><b></b></div>
       <button id="mute" type="button" aria-label="צליל" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h4l5 4v-13l-5 4z" /><path class="on" d="M16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" /><path class="off" d="M17 9.5l5 5M22 9.5l-5 5" /></svg></button>
       <p class="score"><span id="score">0</span><small id="sub"></small></p>
       <ul id="powers" aria-hidden="true"></ul>
@@ -58,9 +59,9 @@
           <button type="button" id="friends" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="8" r="3.4" /><circle cx="16.5" cy="9" r="2.7" /><path d="M2 20.500c.4-4.6 3-6.7 6.5-6.700s6.1 2.1 6.5 6.700M16 14.300c3.4-.3 5.6 1.7 6 5.2" /></svg>משחק בקבוצה</button>
         </nav>
         <div id="t-home">
-          <p>ארבעה שלבים: החיים שלי, חלל, מתחת למים ועיר העתיד. לקפוץ, להתכופף, ולא לתת לכבלים לתפוס.</p>
+          <p>ארבעה עולמות, מפלצת כבלים אחת.</p>
           <div class="low"><button id="play" class="big" type="button" disabled>טוען...</button>
-          <div class="me"><button id="medals" type="button" disabled><span id="rank"></span><i><b></b></i><small id="rank-to"></small></button><button id="closet" class="line" type="button" disabled>הארון</button></div></div>
+          <div class="me"><button id="medals" type="button" disabled><span id="rank"></span><i><b></b></i><small id="rank-to"></small></button><button id="closet" class="line" type="button" disabled>הארון</button><button id="rules" class="line" type="button">איך משחקים</button></div></div>
         </div>
         <div id="t-solo" hidden>
           <div id="stages" role="radiogroup" aria-label="מאיזה שלב מתחילים?"></div>
@@ -81,8 +82,9 @@
       <h2 id="o-t"></h2>
       <p id="o-p"></p>
       <dl class="sums"></dl>
-      <form class="name" hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
+      <form class="name" novalidate hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
       <div class="acts"><button id="again" class="big" type="button"></button><button class="line restart" type="button">מההתחלה</button><button class="line see" type="button">הטבלה</button><button class="line shot" type="button">שיתוף</button><button class="line to-home" type="button">בית</button></div>
+      <p class="told" role="status"></p>
       <a class="talk" href="https://form.amirshaul.online">או פשוט דברו איתי</a>
     </section>
 
@@ -91,7 +93,7 @@
         <h2 id="w-t">התפקיד הבא אצלכם?</h2>
         <p>סיימתם את כל ארבעת השלבים. את הבא עוד לא כתבתי.</p>
         <dl class="sums"></dl>
-        <form class="name" hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
+        <form class="name" novalidate hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
         <div class="acts">
           <a class="big" href="https://form.amirshaul.online">דברו איתי</a>
           <button class="line shot" type="button">שיתוף התוצאה</button>
@@ -99,29 +101,30 @@
           <button id="more" class="line" type="button">ריצה בלי סוף</button>
           <button class="line to-home" type="button">בית</button>
         </div>
+        <p class="told" role="status"></p>
       </div>
       <img src="/amir.webp" width="858" height="905" alt="אמיר שאול" />
     </section>
 
     <section id="room" class="card" role="dialog" aria-modal="true" aria-labelledby="r-t" hidden>
       <h2 id="r-t">משחק בקבוצה</h2>
-      <form id="r-new">
+      <form id="r-new" novalidate>
         <fieldset id="r-sizes"><legend>כמה אנשים?</legend><label><input type="radio" name="size" value="2" checked /><span>2</span></label><label><input type="radio" name="size" value="3" /><span>3</span></label><label><input type="radio" name="size" value="4" /><span>4</span></label></fieldset>
         <label class="field">איך קוראים לכם?<input id="r-name" maxlength="14" autocomplete="nickname" enterkeyhint="go" required /></label>
         <p>כולם רצים באותו מסלול, כל אחד בטלפון שלו. מי שנפסל עובר לצפות בשאר דרך מצלמות האבטחה.</p>
         <p id="r-say" role="status"></p>
         <div class="acts"><button id="r-go" class="big" type="submit">פותחים חדר</button><button id="r-have" class="line" type="button">יש לי קוד</button><button class="line shut" type="button">בית</button></div>
       </form>
-      <form id="r-join" hidden>
+      <form id="r-join" novalidate hidden>
         <label class="field">קוד החדר<input id="r-key" maxlength="8" autocomplete="off" autocapitalize="characters" enterkeyhint="go" dir="ltr" required /></label>
         <p id="r-no" role="status"></p>
         <div class="acts"><button class="big" type="submit">ממשיכים</button><button id="r-back" class="line" type="button">חזרה</button></div>
       </form>
       <div id="r-wait" hidden>
-        <p>קוד החדר: <bdi id="r-code"></bdi></p>
+        <p class="code">קוד החדר: <bdi id="r-code"></bdi><button id="r-copy" type="button">העתקה</button></p>
         <ol id="r-people" class="rows"></ol>
         <p id="r-hint"></p>
-        <div class="acts"><button id="r-share" class="big" type="button">שליחת קישור לחברים</button><button id="r-start" class="line" type="button" hidden>מתחילים</button><button class="line shut" type="button">בית</button></div>
+        <div class="acts"><button id="r-share" class="big" type="button">שליחת קישור לחברים</button><button id="r-start" class="line" type="button" disabled>מתחילים</button><button class="line shut" type="button">בית</button></div>
       </div>
       <div id="r-table" hidden>
         <ol id="r-rows" class="rows"></ol>
@@ -144,6 +147,18 @@
       <p id="l-p"></p>
       <ul id="l-list"></ul>
       <div class="acts"><button class="line" id="l-shut" type="button">סגירה</button></div>
+    </section>
+
+    <section id="how" class="card" role="dialog" aria-modal="true" aria-labelledby="h-t" hidden>
+      <h2 id="h-t">איך משחקים</h2>
+      <ul class="ways">
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 11l7-7 7 7" /></svg><p><b>לקפוץ</b><span class="touch">מחליקים למעלה.</span><span class="keys">חץ למעלה או רווח.</span> מעל מחסומים נמוכים ובורות.</p></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5 13l7 7 7-7" /></svg><p><b>להתכופף</b><span class="touch">מחליקים למטה.</span><span class="keys">חץ למטה.</span> מתחת לשלטים.</p></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M8 6l-6 6 6 6M16 6l6 6-6 6" /></svg><p><b>לזוז ולפנות</b><span class="touch">מחליקים לצד.</span><span class="keys">חץ לצד.</span> בסוף כל רחוב פונים לכיוון החיצים.</p></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11M12 18.500v1.500" /><circle cx="12" cy="12" r="10.400" /></svg><p><b>נתקלתם?</b>הכבלים מתקרבים לכמה שניות. עוד היתקלות בזמן הזה, והם תופסים.</p></li>
+        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z" /></svg><p><b>לאסוף בדרך</b>מטבעות וכישורים שווים נקודות. מגן סופג חבטה, מגנט מושך מטבעות, ו־AI רץ במקומכם.</p></li>
+      </ul>
+      <div class="acts"><button class="big" type="button">הבנתי</button></div>
     </section>
 
     <section id="sorry" class="card" hidden>

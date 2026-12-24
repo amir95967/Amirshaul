@@ -10,7 +10,7 @@ export const HELP_TIME = 9; // the magnet and the double coins
 export const STEP = 1 / 120;
 export const FINISH = 2500; // for getting all the way
 export const STAGE = 1000; // for every door on the way
-export const FALL = 300; // for every time one had to get up again
+export const FALL = 300; // the most that getting up again costs; early on it is a quarter of the points
 const MOVES = ['left', 'right', 'jump', 'slide'];
 export const moveOf = (i) => MOVES[i];
 
@@ -32,7 +32,7 @@ export class Run {
     this.wantTurn = 0;
     this.buffer = null;
     this.speed = 0;
-    this.near = 2.6;
+    this.near = 0;
     this.hurt = 0;
     this.ai = 0;
     this.magnet = 0;
@@ -56,15 +56,19 @@ export class Run {
     this.log = [];
     const c = opts.carry;
     this.falls = c?.falls || 0;
+    this.lost = c?.lost || 0; // what getting up has cost so far
     if (c) { this.coins = c.coins; this.skills = [...c.skills]; this.dist = c.dist; this.time = c.time; this.extra = c.extra; this.doors = c.doors; }
-    this.note();
   }
 
-  // What is kept when starting again from this chapter.
-  note() { this.mark = { ci: this.ci, coins: this.coins, skills: [...this.skills], dist: this.dist, extra: this.extra, doors: this.doors }; }
-
-  // Back on the feet at the same chapter.
-  again() { return { from: this.mark.ci, carry: { ...this.mark, time: this.time, falls: this.falls + 1 } }; }
+  // Back on the feet where he fell, with everything gathered so far.
+  again() {
+    const { seg } = this;
+    const { coins, skills, dist, extra, doors, time, falls, lost } = this;
+    return {
+      from: seg.ci, piece: seg.piece, start: Math.round(Math.max(2, Math.min(this.d - 4, seg.len - 40))),
+      carry: { coins, skills: [...skills], dist, extra, doors, time, falls: falls + 1, lost: lost + Math.min(FALL, Math.round(this.score / 4)) },
+    };
+  }
 
   // Only to look on: brings the piece of road with this number under the camera. False when it is already behind.
   follow(id) {
@@ -245,10 +249,10 @@ export class Run {
       else if (this.d > s.len + HALF - 0.5) { this.end('wall'); return; }
     } else if (s.last && this.d > s.len - 2) { this.end('win'); return; } else if (s.portal && this.d >= s.len) this.warp();
 
-    if (this.seg.ci !== this.ci && this.d > 14) { this.ci = this.seg.ci; this.note(); this.emit('chapter', this.ci); }
+    if (this.seg.ci !== this.ci && this.d > 14) { this.ci = this.seg.ci; this.emit('chapter', this.ci); }
   }
 
-  get score() { return Math.max(0, Math.round(this.dist) + this.coins * 10 + this.skills.length * 200 + this.extra + this.doors * STAGE + (this.state === 'win' ? FINISH : 0) - this.falls * FALL); }
+  get score() { return Math.max(0, Math.round(this.dist) + this.coins * 10 + this.skills.length * 200 + this.extra + this.doors * STAGE + (this.state === 'win' ? FINISH : 0) - this.lost); }
 
   // 0 to 4: how far along the whole road.
   get progress() { return along(this.seg.ci, this.seg.piece, this.d); }

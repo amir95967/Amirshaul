@@ -22,7 +22,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const touch = matchMedia('(pointer: coarse)');
 
 /* What the browser remembers between visits; the game works without it. */
-const saved = { best: 0, won: false, seen: false, mute: false, name: '', id: '', hat: '', xp: 0, medals: {}, days: [], mine: null };
+const saved = { best: 0, won: false, seen: false, mute: false, name: '', nick: '', id: '', hat: '', xp: 0, medals: {}, days: [], mine: null };
 try { Object.assign(saved, JSON.parse(localStorage.getItem('life-race') || '{}')); } catch { /* private mode */ }
 const save = () => { try { localStorage.setItem('life-race', JSON.stringify(saved)); } catch { /* private mode */ } };
 
@@ -40,6 +40,7 @@ let lens;
 let life;
 let player;
 let mode = 'menu';
+let since = 0; // when the present screen came up
 let clock = 0;
 let slowmo = 1;
 
@@ -133,8 +134,7 @@ function onRoad(d, x, y, out, from = run.seg) {
 /* ------------------------------------------------------------ screens -- */
 const wayFill = $('.wire i');
 const wayPlug = $('.way b');
-$('.way ol').innerHTML = STAGES.map((c, i) => `<li style="right:${((i + 0.5) / STAGES.length) * 100}%">${c.short}</li>`).join('');
-const wayPorts = [...document.querySelectorAll('.way li')];
+const waySign = $('.way li');
 
 function show(next) {
   mode = next;
@@ -144,7 +144,8 @@ function show(next) {
   $('#win').hidden = next !== 'win';
   $('#cam').hidden = next !== 'watch' && next !== 'over';
   $('#cam-who').hidden = next !== 'watch';
-  if (next !== 'run') { $('#hint').hidden = true; $('#pop').replaceChildren(); }
+  if (next !== 'run') { $('#hint').hidden = true; $('#pop').replaceChildren(); for (const t of [...$('#toast').children]) if (!t.classList.contains('gift')) t.remove(); }
+  since = performance.now();
 }
 
 function toast(html, cls = '', ms = 2200) {
@@ -178,7 +179,7 @@ function gift(html) {
 
 function announce(ci) {
   const c = chapterOf(ci);
-  toast(`${c.years}<b>${c.title}</b>${c.role}`, 'ch', 2800);
+  toast(`${c.years}<b>${c.title}</b>${c.phys ? `<span>${c.role}</span>` : ''}`, 'ch', c.phys ? 3000 : 2000);
 }
 
 function sums(el, rows) { el.innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); }
@@ -191,7 +192,7 @@ function hud() {
   if (s !== hudText) {
     hudText = s;
     $('#score').textContent = run.score.toLocaleString('en-US');
-    $('#sub').textContent = race ? `מקום ${place} מתוך ${rivals.size + 1}` : run.stage ? STAGES[run.stage].title : `כישורים: ${run.skills.length}`;
+    $('#sub').textContent = race ? `מקום ${place} מתוך ${rivals.size + 1}` : run.stage ? STAGES[run.stage].title : `${run.skills.length} כישורים`;
   }
   road(run.progress);
   $('#ai').hidden = run.ai <= 0;
@@ -204,14 +205,16 @@ function hud() {
   on.forEach(([, v], i) => { box.children[i].lastChild.style.transform = `scaleX(${v})`; });
 }
 
-// The cable at the top: how far everybody is on the whole road.
+// The cable at the top: how far everybody is in this stage, from nothing to its door.
 function road(mine) {
-  const p = mine / STAGES.length;
+  const at = Math.min(STAGES.length - 1, Math.floor(mode === 'watch' ? eye.progress : mine));
+  const share = (v) => Math.min(1, Math.max(0, v - at));
+  const p = share(mine);
   wayFill.style.transform = `scaleX(${p})`;
   wayPlug.style.right = `${p * 100}%`;
-  const at = Math.min(STAGES.length - 1, Math.floor(mode === 'watch' ? eye.progress : mine));
-  wayPorts.forEach((li, i) => { li.classList.toggle('on', mine >= i + 0.02); li.classList.toggle('now', i === at); });
-  for (const r of rivals.values()) r.dot.style.right = `${((r.to?.progress || 0) / STAGES.length) * 100}%`;
+  const text = run.endless ? 'ריצה בלי סוף' : `שלב ${at + 1} מתוך ${STAGES.length} · ${STAGES[at].short}`;
+  if (waySign.textContent !== text) waySign.textContent = text;
+  for (const r of rivals.values()) r.dot.style.right = `${share(r.to?.progress || 0) * 100}%`;
 }
 
 /* ------------------------------------------------------ what happens -- */
@@ -224,6 +227,8 @@ let lean = 0;
 let ending = 0;
 let intro = 0; // 0 facing the camera, 1 running away from it
 let gap = 5;
+let flank = 1;
+let flankTo = 1;
 let yaw = 0;
 let face = 0;
 let setup = {}; // what the present run was made from
@@ -358,13 +363,14 @@ function begin(opts = {}, swing = true) {
   haunt(null);
   const tutorial = !race && !saved.seen && at === 0 && !opts.endless && !daily;
   const same = mode === 'menu' && !opts.endless && !race && !daily && setup.stage === start && !run.n && run.track.tutorial === tutorial;
-  if (!same) fresh({ from: at, stage: start, endless: !!opts.endless, tutorial, carry: opts.carry, worth: opts.worth, ...(race ? { seed: opts.seed } : daily ? { seed: seedOf(daily) } : {}) });
+  if (!same) fresh({ from: at, piece: opts.piece, start: opts.start, stage: start, endless: !!opts.endless, tutorial, carry: opts.carry, worth: opts.worth, ...(race ? { seed: opts.seed } : daily ? { seed: seedOf(daily) } : {}) });
   if (daily) { player.day(daily); summon(); }
   intro = swing && !calm.matches ? 0 : 1;
   show('run');
   sound.where = chapterOf(at).id;
   sound.start();
-  announce(run.ci);
+  // The sign over the first street says the same as the words would.
+  if (run.ci > 4 || run.d > 9) announce(run.ci);
   last = performance.now();
   wake();
 }
@@ -428,11 +434,14 @@ function finish() {
   $('#o-p').textContent = run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר של ריצה.` : daily ? `מסלול היום, עד ${c.title}.${record ? ' שיא אישי!' : ''}` : `הגעתם איתי עד ${c.title}.${record ? ' שיא אישי!' : ''}`;
   sums($('#over .sums'), lines);
   social.offer('#over', story, info);
-  $('#again').textContent = run.endless ? 'עוד ריצה' : daily ? 'עוד ניסיון במסלול היום' : run.ci !== STAGES[run.stage].from ? 'ממשיכים מאותה תחנה' : run.stage ? 'שוב מתחילת השלב' : 'קמים וממשיכים';
+  $('#again').textContent = run.endless ? 'עוד ריצה' : daily ? 'עוד ניסיון במסלול היום' : 'קמים וממשיכים מכאן';
   $('#over .restart').hidden = run.endless || !!daily;
+  $('#over .told').textContent = '';
   eye.cam = null;
+  eye.spot = null;
+  reel = 0;
   show('over');
-  $('#again').focus({ preventScroll: true });
+  setTimeout(() => { if (mode === 'over' && document.activeElement === document.body) $('#again').focus({ preventScroll: true }); }, 950);
 }
 
 /* ------------------------------------------------- first-time coaching -- */
@@ -592,11 +601,11 @@ function guard(dt) {
 // Puts the camera on its pole and turns it after him. at: where he is; d: how far along the piece `seg`
 function onPole(seg, d, at, dt, low) {
   const c = eye.cam;
-  if (!c || c.seg !== seg.id || (!low && (d > c.d - 3 || d < c.d - 29))) {
+  if (!c || !!c.spot !== !!low || (!low && c.seg !== seg.id) || (!low && (d > c.d - 3 || d < c.d - 29))) {
     const k = Math.max(0, Math.floor((d + 1) / 24));
     const at2 = low ? low.d : Math.min(k * 24 + 27, seg.len + 2.2);
     const side = low ? low.x : (k + seg.id) % 2 ? 1 : -1;
-    eye.cam = { seg: seg.id, d: at2, p: onRoad(at2, side * (HALF - 0.25), low ? low.y : 5.3, new THREE.Vector3(), seg) };
+    eye.cam = { seg: seg.id, d: at2, spot: low, p: onRoad(at2, low ? side : side * (HALF - 0.25), low ? low.y : 5.3, new THREE.Vector3(), low ? tape[tape.length - 1].seg : seg) };
     eye.no = (seg.id * 5 + k) % 89 + 1;
     eye.look.copy(at);
     $('#cam-n').textContent = `CAM ${String(eye.no).padStart(2, '0')}`;
@@ -617,6 +626,25 @@ function onPole(seg, d, at, dt, low) {
 
 // The last seconds of a run, over and over, a little slower than they were.
 let reel = 0;
+// Looks for a spot from which he can be seen all the way to his fall, with nothing standing in between.
+function perch() {
+  const z = tape[tape.length - 1];
+  const { seg } = z;
+  const path = tape.filter((q) => q.seg === seg && q.t > z.t - 2.4).filter((_, i) => i % 9 === 0);
+  const things = seg.obstacles.map((o) => ({ x: o.wide ? 0 : o.x, w: o.wide ? 4 : 1.35, d: o.d, lo: o.type === 'H' ? 0.9 : -1, hi: o.type === 'L' ? 1.15 : 3.4 }));
+  const shut = (x, y, d) => things.some((o) => Math.abs(x - o.x) < o.w && Math.abs(d - o.d) < 1.35 && y > o.lo && y < o.hi);
+  const s = z.x > 0.5 ? -1 : 1;
+  let best = null;
+  let most = -1;
+  for (const [ahead, x, y] of [[7, s * 1.2, 3.3], [7, -s * 1.2, 3.3], [5, s * 2.9, 2.3], [5, -s * 2.9, 2.3], [-5.5, s * 2.5, 2.7], [-5.5, -s * 2.5, 2.7], [-7, 0, 3.7], [1, s * 3.1, 2.4], [1, -s * 3.1, 2.4]]) {
+    const d = Math.min(seg.len - 1, Math.max(1.5, z.d + ahead));
+    if (shut(x, y, d)) continue;
+    const seen = path.reduce((n, q) => { for (let i = 1; i < 14; i += 1) { const k = i / 14; if (shut(x + (q.x - x) * k, y + (q.y + 1 - y) * k, d + (q.d - d) * k)) return n; } return n + 1; }, 0);
+    if (seen > most) { most = seen; best = { d, x, y }; }
+  }
+  return best || { d: Math.max(2, z.d - 7), x: 0, y: 4 };
+}
+
 function playback(dt) {
   const a = tape[0];
   const z = tape[tape.length - 1];
@@ -764,7 +792,7 @@ function pick(n) {
     wake();
   });
 }
-$('#stages').innerHTML = STAGES.map((q, i) => `<button type="button" role="radio" aria-checked="${!i}" tabindex="${i ? -1 : 0}" style="background-image:url(/race/2/${q.id}.webp)"><small>שלב ${i + 1}</small><b>${q.title}</b><span>${q.text}</span></button>`).join('');
+$('#stages').innerHTML = STAGES.map((q, i) => `<button type="button" role="radio" aria-checked="${!i}" tabindex="${i ? -1 : 0}" class="${q.id}"><img src="/race/2/${q.id}.webp" alt="" width="300" height="400" decoding="async" /><small>שלב ${i + 1}</small><b>${q.title}</b><span>${q.text}</span></button>`).join('');
 $('#stages').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick([...$('#stages').children].indexOf(b)); });
 $('#stages').addEventListener('keydown', (e) => {
   const by = { ArrowRight: -1, ArrowUp: -1, ArrowLeft: 1, ArrowDown: 1 }[e.key];
@@ -837,10 +865,13 @@ function tick(dt) {
   drawRivals(dt);
 
   // Monster: right behind after a stumble, out of sight the rest of the time
-  const want = mode === 'watch' ? 14 : mode === 'menu' ? 4.4 : down ? (run.state === 'win' || run.state === 'fell' ? 14 : 0.7) : run.near > 0 ? 2.1 : 13;
-  gap = again ? now.gap : gap + (want - gap) * Math.min(1, dt * (down ? 6 : want < gap ? 4 : 1.1));
+  const want = mode === 'watch' ? 14 : mode === 'menu' ? 4.4 : down ? (run.state === 'win' || run.state === 'fell' ? 14 : 0.7) : run.near > 0 ? 2.5 : 13;
+  gap = again ? now.gap : gap + (want - gap) * Math.min(1, dt * (down ? 6 : want < gap ? 4 : run.time < 4 ? 3.4 : 1.1));
+  // It comes up on the side where there is more road.
+  if (Math.abs(now.x) > 0.7) flankTo = now.x > 0 ? -1 : 1;
+  flank += (flankTo - flank) * Math.min(1, dt * 5);
   const small = 1.12 - 0.6 * smooth(intro) * (mode === 'menu' ? 0 : 1);
-  const side = mode === 'menu' ? 1.75 : down ? now.x : now.x * 0.75 + Math.sin(clock * 1.7) * 1.5;
+  const side = mode === 'menu' ? 1.75 : down ? now.x + flank * 0.9 : now.x + flank * (1.95 + Math.sin(clock * 1.7) * 0.25);
   monster.root.scale.setScalar(small);
   onRoad(now.d - gap, side, 1.4 * small, v2, now.seg);
   monster.root.position.copy(v2);
@@ -873,7 +904,7 @@ function tick(dt) {
   const swim = style === 'swim' && mode !== 'menu' ? 1 : 0;
   const back = 5.5 + tall * 1.7 + swim * 0.5;
   const up = 3.25 + tall * 1.35;
-  const menuBack = 3.9 + tall * 1.5;
+  const menuBack = 3.9 + tall * 2.5;
   const a = yaw + Math.PI * (1 - k);
   forward(a, v2);
   const reach = menuBack + (back - menuBack) * k + (down ? Math.min(1.5, over) : 0);
@@ -881,9 +912,13 @@ function tick(dt) {
   const px = runner.root.position.x;
   const pz = runner.root.position.z;
   bob += (Math.min(now.y, 3) * 0.3 - bob) * Math.min(1, dt * 8);
-  camAt.set(px - v2.x * reach, 1.5 + (up - 1.5) * k + bob, pz - v2.z * reach);
   forward(yaw, v2);
-  lookAt.set(px + v2.x * 7.5 * k, 1.12 + 0.18 * k + bob * 0.6, pz + v2.z * 7.5 * k);
+  const along = Math.cos(a - yaw) * reach;
+  const across = Math.max(-2.3, Math.min(2.3, -Math.sin(a - yaw) * reach));
+  const arc = Math.sin(Math.PI * k);
+  camAt.set(px - v2.x * along - Math.cos(yaw) * across, 1.5 + (up - 1.5) * k + bob + arc * 1.5, pz - v2.z * along + Math.sin(yaw) * across);
+  const ahead = 7.5 * smooth(Math.max(0, (k - 0.5) / 0.5));
+  lookAt.set(px + v2.x * ahead, 1.12 + 0.18 * k + bob * 0.6, pz + v2.z * ahead);
   // Sideways, the camera follows only part of the way, so lane changes read clearly.
   const rx = Math.cos(yaw) * camShift * k;
   const rz = -Math.sin(yaw) * camShift * k;
@@ -898,10 +933,10 @@ function tick(dt) {
   if (pole) {
     // Seen from a camera on a pole. The picture moves up on a phone, where the card covers the lower part.
     const at = mode === 'watch' ? v2.copy(rivals.get(eye.i).at).setY(rivals.get(eye.i).y + 1) : v2.set(px, Math.max(0.4, y + 0.9), pz);
-    const z = tape[tape.length - 1];
-    onPole(now.seg, now.d, at, dt, mode === 'over' && (z.state === 'wall' ? { d: Math.max(2, z.d - 9), x: z.x > 0 ? -1 : 1, y: 4.2 } : { d: z.d + 7.5, x: z.x > 0 ? -1 : 1, y: 3.4 }));
+    onPole(now.seg, now.d, at, dt, mode === 'over' && now.seg === tape[tape.length - 1].seg && (eye.spot ||= perch()));
     if (mode === 'over') camera.setViewOffset(W, H, W > H * 1.2 ? -W * 0.17 : 0, W > H * 1.2 ? 0 : H * 0.27, W, H); else if (W < H) camera.setViewOffset(W, H, 0, H * 0.1, W, H); else if (camera.view) camera.clearViewOffset();
-  } else if (k < 1) camera.setViewOffset(W, H, W * 0.21 * (1 - k) * (1 - tall), -H * (0.13 + (document.body.dataset.card === 'closet' ? 0.17 : document.body.dataset.tab === 'solo' ? 0.13 : 0) + 0.08 * Math.min(1, Math.max(0, (820 - H) / 250))) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
+  } else if (k < 1) camera.setViewOffset(W, H, W * (document.body.dataset.card === 'closet' ? -0.2 : 0.21) * (1 - k) * (1 - tall), H * (document.body.dataset.card === 'closet' ? 0.255 : document.body.dataset.tab === 'solo' ? 0.13 : 0.035) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
+  if (!Number.isFinite(camera.position.x + camera.quaternion.x + camera.fov)) { eye.cam = null; eye.look.copy(lookAt); eye.fov = 40; camera.position.copy(camAt); camera.up.set(0, 1, 0); camera.fov = 60; camera.lookAt(lookAt); }
   camera.updateProjectionMatrix();
   life.step(dt * (mode === 'paused' ? 0 : 1), px, pz, yaw, clock);
   world.follow(px, pz, clock);
@@ -909,6 +944,8 @@ function tick(dt) {
   forward(yaw, v2);
   sky.follow(px, pz, pole ? 0 : v2.x * k, pole ? 0 : v2.z * k);
   sky.dome.position.copy(camera.position);
+  // A camera on a wall sees more in the dark than the eye does.
+  if (again) { const dark = sky.levels.power < 3 ? 1 : 0; scene.environmentIntensity *= 1.15 + dark * 0.95; sky.sun.intensity *= 1.1 + dark * 0.7; }
   if (lens) {
     const f = lens.out.uniforms;
     rush += ((mode === 'run' && !down && !calm.matches ? Math.max(0, run.speed - 14) * 0.022 + (run.ai > 0 ? 0.7 : 0) : 0) - rush) * Math.min(1, dt * 4);
@@ -1049,15 +1086,33 @@ function pad() {
 
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide' };
 addEventListener('keydown', (e) => {
+  if (e.code === 'Escape' || e.key === 'Escape') { back(); return; }
   if (e.target.matches?.('input')) return;
   if (e.code === 'KeyM') { $('#mute').click(); return; }
   if (race && /^Digit[1-4]$/.test(e.code)) { social.room?.say(Number(e.code[5]) - 1); return; }
   if (mode === 'watch' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { swap(e.code === 'ArrowLeft' ? 1 : -1); return; }
-  if ((e.code === 'Escape' || e.code === 'KeyP') && (mode === 'run' || mode === 'paused')) { if (mode === 'run') pause(); else resume(); return; }
+  // A thumb still jumping when he falls must not press the button that has just appeared.
+  if (/^(Space|Enter|NumpadEnter)$/.test(e.code) && (mode === 'over' || mode === 'win' || mode === 'raced') && performance.now() - since < 900) { e.preventDefault(); return; }
+  if (e.code === 'KeyP' || /^[pPפ]$/.test(e.key)) { if (mode === 'run') pause(); else if (mode === 'paused') resume(); return; }
   if (mode !== 'run' || !KEYS[e.code] || (race && performance.now() < race.start)) return;
   e.preventDefault();
   if (!e.repeat) run.input(KEYS[e.code]);
 });
+
+addEventListener('keyup', (e) => { if (e.code === 'Space' && (mode === 'over' || mode === 'win' || mode === 'raced') && performance.now() - since < 900) e.preventDefault(); });
+// Escape always means one step back: it closes what is on top, and in a run it stops the clock.
+function back() {
+  if (!$('#how').hidden) { how(false); return; }
+  if (!$('#board').hidden || !$('#room').hidden) { social.shut(); return; }
+  if (!$('#locker').hidden) { player.shut(); return; }
+  if (mode === 'run') pause(); else if (mode === 'paused') resume(); else if (mode === 'watch') social.leave(); else if (mode === 'over' || mode === 'win') home(); else if (mode === 'menu') { tab('home'); pick(0); }
+}
+let asked2 = null;
+function how(open) {
+  if (open) asked2 = document.activeElement;
+  $('#how').hidden = !open;
+  if (open) $('#how .big').focus({ preventScroll: true }); else asked2?.focus?.({ preventScroll: true });
+}
 
 let from = null;
 const view = $('#view');
@@ -1094,6 +1149,8 @@ $('#daily').addEventListener('click', () => begin({ daily: true }));
 $('#endless').addEventListener('click', () => begin({ endless: true }));
 $('#tab-home').addEventListener('click', () => { tab('home'); pick(0); });
 $('#tab-solo').addEventListener('click', () => tab('solo'));
+$('#rules').addEventListener('click', () => how(true));
+$('#how .big').addEventListener('click', () => how(false));
 $('#cam-prev').addEventListener('click', () => swap(-1));
 $('#cam-next').addEventListener('click', () => swap(1));
 $('#cam-home').addEventListener('click', () => social.leave());
@@ -1104,20 +1161,29 @@ document.querySelectorAll('.restart').forEach((b) => b.addEventListener('click',
 // A picture to send: he in front, the world behind him, the numbers on top.
 document.querySelectorAll('.shot').forEach((b) => b.addEventListener('click', async () => {
   const label = b.textContent;
+  const told = b.closest('section').querySelector('.told');
   b.disabled = true;
   b.textContent = 'מצלם...';
+  told.textContent = '';
   try {
     const c = chapterOf(run.seg.ci);
     const back = pose();
     draw();
     const file = new File([await resultCard(view, { score: run.score.toLocaleString('en-US'), line: run.state === 'win' ? 'סיימתי את כל ארבעת השלבים' : run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר בלי סוף` : daily ? `מסלול היום, עד ${c.title}` : `הגעתי עד ${c.title}`, note: 'תעקפו אותי?' }).finally(back)], 'mirutz-hahaim.jpg', { type: 'image/jpeg' });
     const url = 'https://www.amirshaul.online/game';
-    if (touch.matches && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: `עשיתי ${run.score.toLocaleString('en-US')} נקודות במירוץ החיים של אמיר שאול. תעקפו אותי? ${url}` });
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-    b.textContent = 'התמונה מוכנה';
-  } catch (e) { b.textContent = e.name === 'AbortError' ? label : 'לא הצליח, נסו שוב'; }
+    const text = `עשיתי ${run.score.toLocaleString('en-US')} נקודות במירוץ החיים של אמיר שאול. תעקפו אותי?`;
+    if (touch.matches && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text: `${text} ${url}` }); told.textContent = 'נשלח. עכשיו תורם לנסות.'; } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file);
+      a.download = file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      const copied = await navigator.clipboard?.writeText(`${text} ${url}`).then(() => true, () => false);
+      told.textContent = `התמונה נשמרה בתיקיית ההורדות${copied ? ', והטקסט עם הקישור הועתק. נשאר להדביק.' : '.'}`;
+    }
+  } catch (e) { told.textContent = e.name === 'AbortError' ? 'השיתוף בוטל.' : 'השיתוף לא הצליח. אפשר לנסות שוב, או לצלם את המסך.'; }
   b.disabled = false;
-  setTimeout(() => { b.textContent = label; }, 2600);
+  b.textContent = label;
   last = performance.now();
   wake();
 }));
