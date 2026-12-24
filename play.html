@@ -33,6 +33,7 @@
     <div id="pads"></div>
     <div id="stick" hidden aria-hidden="true"><i></i></div>
 
+    <p id="net" role="status" hidden>החיבור לחברים נפל. מתחברים מחדש...</p>
     <div id="flash" aria-hidden="true"></div>
     <div id="count" aria-live="assertive" hidden></div>
     <div id="toast" aria-live="polite"></div>
@@ -76,6 +77,7 @@
     <section id="paused" class="card" role="dialog" aria-modal="true" aria-labelledby="p-t" hidden>
       <h2 id="p-t">הפסקה</h2>
       <div class="acts"><button id="resume" class="big" type="button">ממשיכים</button><button class="line restart" type="button">מההתחלה</button><button class="line to-home" type="button">בית</button></div>
+      <p id="p-race" hidden>המשחק ממשיך בינתיים אצל כולם.</p>
       <p id="p-how"></p>
     </section>
 
@@ -84,30 +86,31 @@
       <h2 id="o-t"></h2>
       <p id="o-p"></p>
       <dl class="sums"></dl>
-      <form class="name" hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
+      <form class="name" novalidate hidden><label>השם שלכם בטבלה<input name="n" maxlength="14" autocomplete="nickname" enterkeyhint="send" required /></label><button class="big" type="submit">לשמור בטבלה</button><p role="status"></p></form>
       <div class="acts"><button id="again" class="big" type="button"></button><button id="retry" class="line" type="button">שוב</button><button class="line see" type="button">הטבלה</button><button class="line shot" type="button">שיתוף</button><button class="line to-home" type="button">בית</button></div>
+      <p class="told" role="status"></p>
       <a class="talk" href="https://form.amirshaul.online">או פשוט דברו איתי</a>
     </section>
 
     <section id="room" class="card" role="dialog" aria-modal="true" aria-labelledby="r-t" hidden>
       <h2 id="r-t">משחק בקבוצה</h2>
-      <form id="r-new">
+      <form id="r-new" novalidate>
         <fieldset id="r-sizes"><legend>כמה אנשים?</legend><label><input type="radio" name="size" value="2" checked /><span>2</span></label><label><input type="radio" name="size" value="3" /><span>3</span></label><label><input type="radio" name="size" value="4" /><span>4</span></label></fieldset>
         <label class="field">איך קוראים לכם?<input id="r-name" maxlength="14" autocomplete="nickname" enterkeyhint="go" required /></label>
         <p id="r-what"></p>
         <p id="r-say" role="status"></p>
         <div class="acts"><button id="r-go" class="big" type="submit">פותחים חדר</button><button id="r-have" class="line" type="button">יש לי קוד</button><button class="line shut" type="button">בית</button></div>
       </form>
-      <form id="r-join" hidden>
+      <form id="r-join" novalidate hidden>
         <label class="field">קוד החדר<input id="r-key" maxlength="8" autocomplete="off" autocapitalize="characters" enterkeyhint="go" dir="ltr" required /></label>
         <p id="r-no" role="status"></p>
         <div class="acts"><button class="big" type="submit">ממשיכים</button><button id="r-back" class="line" type="button">חזרה</button></div>
       </form>
       <div id="r-wait" hidden>
-        <p>קוד החדר: <bdi id="r-code"></bdi></p>
+        <p class="code">קוד החדר: <bdi id="r-code"></bdi><button id="r-copy" type="button">העתקה</button></p>
         <ol id="r-people" class="rows"></ol>
         <p id="r-hint"></p>
-        <div class="acts"><button id="r-share" class="big" type="button">שליחת קישור לחברים</button><button id="r-start" class="line" type="button" hidden>מתחילים</button><button class="line shut" type="button">בית</button></div>
+        <div class="acts"><button id="r-start" class="line" type="button" disabled>מתחילים</button><button id="r-share" class="big" type="button">שליחת קישור לחברים</button><button class="line shut" type="button">בית</button></div>
       </div>
       <div id="r-table" hidden>
         <ol id="r-rows" class="rows"></ol>

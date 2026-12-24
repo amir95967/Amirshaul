@@ -5,7 +5,7 @@ import http from 'node:http';
 import { WebSocketServer } from 'ws';
 
 const rooms = new Map(); // id -> { socks: Set, kept: Map(sender -> { note, at }) }
-const KEEP = 4 * 60 * 1000;
+const KEEP = 10 * 60 * 1000;
 const MOST = 8;
 
 const server = http.createServer((_, res) => { res.writeHead(426, { 'Content-Type': 'text/plain' }); res.end('WebSocket only'); });
@@ -36,10 +36,11 @@ function enter(ws, id) {
   ws.on('message', (data) => {
     const note = String(data);
     ws.seen = Date.now();
+    if (note === 'ping') { ws.send('pong'); return; }
     const s = Math.floor(ws.seen / 1000);
     if (s !== second) { second = s; count = 0; }
     count += 1;
-    if (count > 60 || !/^[hmb][a-f0-9]{8}[A-Za-z0-9+/=]*$/.test(note)) return;
+    if (count > 90 || !/^[hmb][a-f0-9]{8}[A-Za-z0-9+/=]*$/.test(note)) return;
     const who = note.slice(1, 9);
     if (note[0] === 'h' && (room.kept.has(who) || room.kept.size < MOST * 2)) room.kept.set(who, { note, at: ws.seen });
     if (note[0] === 'b') room.kept.delete(who);

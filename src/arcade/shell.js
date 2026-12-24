@@ -6,6 +6,7 @@ import { Sound } from '../game/audio.js';
 import { cleanName } from '../game/names.js';
 import { newCode, readCode, SAYS } from '../game/room.js';
 import { resultCard } from '../game/card.js';
+import { every } from '../game/ticker.js';
 
 const LOADERS = {
   drive: () => import('./games/drive.js'), bowl: () => import('./games/bowl.js'), pool: () => import('./games/pool.js'), golf: () => import('./games/golf.js'), hoops: () => import('./games/hoops.js'),
@@ -24,7 +25,7 @@ class Shell {
   constructor() {
     this.info = info;
     // The name and the sound are the same in all the games.
-    this.who = store('life-race', { name: '', id: '', mute: false });
+    this.who = store('life-race', { name: '', nick: '', id: '', mute: false });
     if (!this.who.id) { this.who.id = crypto.randomUUID?.() || String(Math.random()).slice(2); this.keepWho(); }
     this.saved = store(`arcade-${ID}`, { open: 0, best: [], stars: [], sent: 0, pass: '' });
     this.mode = 'menu';
@@ -37,7 +38,7 @@ class Shell {
     this.wait = 0;
   }
 
-  keepWho() { try { localStorage.setItem('life-race', JSON.stringify({ ...store('life-race', {}), name: this.who.name, id: this.who.id, mute: this.who.mute })); } catch { /* private mode */ } }
+  keepWho() { try { localStorage.setItem('life-race', JSON.stringify({ ...store('life-race', {}), name: this.who.name, nick: this.who.nick, id: this.who.id, mute: this.who.mute })); } catch { /* private mode */ } }
 
   keep() { try { localStorage.setItem(`arcade-${ID}`, JSON.stringify(this.saved)); } catch { /* private mode */ } }
 
@@ -86,7 +87,7 @@ class Shell {
     if (import.meta.env.DEV) window.__a = this;
     this.stage.start((dt) => this.tick(dt));
     this.code = readCode(new URLSearchParams(location.search).get('room'));
-    if (this.code) { this.openRoom(); if (this.before(this.code).id && cleanName(this.who.name)) this.create(); }
+    if (this.code) { this.openRoom(); const me = this.before(this.code); if (me.id && cleanName(me.name)) { this.nick = me.name; $('#r-name').value = me.name; this.create(); } }
   }
 
   homeText() {
@@ -136,6 +137,7 @@ class Shell {
   /* ----------------------------------------------------------- playing -- */
   show(mode) {
     this.mode = mode;
+    this.since = performance.now();
     document.body.dataset.mode = mode;
     $('#paused').hidden = mode !== 'paused';
     $('#over').hidden = mode !== 'over';
@@ -267,8 +269,9 @@ class Shell {
     $('#again').textContent = r.ok ? (last ? 'כל השלבים' : 'השלב הבא') : 'עוד ניסיון';
     $('#retry').hidden = !r.ok;
     this.show('over');
+    $('#over .told').textContent = '';
     this.sound.play(r.ok ? 'win' : 'caught');
-    $('#again').focus({ preventScroll: true });
+    setTimeout(() => { if (this.mode === 'over' && document.activeElement === document.body) $('#again').focus({ preventScroll: true }); }, 950);
   }
 
   unlock(r) {
@@ -292,7 +295,10 @@ class Shell {
   pause() {
     if (this.mode !== 'run') return;
     $('#paused .restart').hidden = !!this.room;
+    $('#p-race').hidden = !this.room;
     $('#p-how').textContent = touch.matches ? info.touch : info.keys;
+    // With friends the game goes on; the card only asks whether to leave.
+    if (this.room) { $('#paused').hidden = false; $('#resume').focus({ preventScroll: true }); return; }
     this.paused = performance.now();
     this.show('paused');
     this.sound.stop();
@@ -300,7 +306,7 @@ class Shell {
     $('#resume').focus({ preventScroll: true });
   }
 
-  resume() { if (this.mode !== 'paused') return; if (!this.started) this.count += performance.now() - this.paused; this.show('run'); this.sound.wake(); this.sound.start(); this.stage.wake(); }
+  resume() { if (this.room && this.mode === 'run') { $('#paused').hidden = true; return; } if (this.mode !== 'paused') return; if (!this.started) this.count += performance.now() - this.paused; this.show('run'); this.sound.wake(); this.sound.start(); this.stage.wake(); }
 
   home() {
     this.game.hush?.();
@@ -319,7 +325,7 @@ class Shell {
   }
 
   /* ------------------------------------------------------------ rooms -- */
-  step(name) { for (const s of ['r-new', 'r-join', 'r-wait', 'r-table']) $(`#${s}`).hidden = s !== name; }
+  step(name) { this.drawn = ''; for (const s of ['r-new', 'r-join', 'r-wait', 'r-table']) $(`#${s}`).hidden = s !== name; }
 
   openRoom() {
     this.back = document.activeElement;
@@ -332,14 +338,17 @@ class Shell {
     $('#r-go').textContent = joining ? 'נכנסים לחדר' : 'פותחים חדר';
     $('#r-go').disabled = false;
     $('#r-say').textContent = '';
-    $('#r-name').value = this.who.name || '';
+    $('#r-name').value = joining ? this.nick || '' : this.nick || this.who.nick || '';
+    $('#r-name').removeAttribute('aria-invalid');
     if (matchMedia('(pointer: fine)').matches) $('#r-name').focus({ preventScroll: true });
   }
 
   async create() {
     const name = cleanName($('#r-name').value);
-    if (!name) { $('#r-say').textContent = 'צריך שם של 2 עד 14 אותיות, בלי קללות.'; $('#r-name').focus(); return; }
-    this.who.name = name;
+    if (!name) { $('#r-say').textContent = 'צריך שם של 2 עד 14 אותיות, בלי קללות.'; $('#r-name').setAttribute('aria-invalid', 'true'); $('#r-name').focus(); return; }
+    $('#r-name').removeAttribute('aria-invalid');
+    this.nick = name;
+    this.who.nick = name;
     this.keepWho();
     this.sound.wake();
     $('#r-go').disabled = true;
@@ -351,7 +360,8 @@ class Shell {
       go: (race, wait) => this.goRoom(race, wait),
       moves: (i, a) => { if (this.set && !this.set.solo) this.game.moves?.(i, a); },
       fact: (i, e) => { if (this.set && !this.set.solo) this.game.fact?.(i, e); },
-      closed: () => this.lost('החדר מלא.'),
+      closed: (why) => this.lost({ full: 'החדר מלא.', kicked: 'המארח הוציא אתכם מהחדר.', shut: 'המארח סגר את החדר.' }[why]),
+      news: (t) => this.toast(t),
       says: (who, what) => this.talk(who, what),
     }, { cap: this.game.cap || 150 });
     this.room = room;
@@ -375,7 +385,7 @@ class Shell {
   // A phone may load the page again when one comes back from another app. Then we return as the same player.
   before(code) { try { const m = JSON.parse(sessionStorage.getItem(`me-${ID}`)); return m?.code === code ? m : {}; } catch { return {}; } }
 
-  remember() { const { room } = this; try { sessionStorage.setItem(`me-${ID}`, JSON.stringify({ code: room.code, id: room.id, since: room.since })); } catch { /* private mode */ } }
+  remember() { const { room } = this; try { sessionStorage.setItem(`me-${ID}`, JSON.stringify({ code: room.code, id: room.id, since: room.since, name: room.name })); } catch { /* private mode */ } }
 
   forget() { this.code = ''; try { sessionStorage.removeItem(`me-${ID}`); } catch { /* private mode */ } this.address(''); }
 
@@ -390,6 +400,12 @@ class Shell {
     } catch { /* closed without sharing */ }
   }
 
+  async copy() {
+    const b = $('#r-copy');
+    try { await navigator.clipboard.writeText(this.room.code); b.textContent = 'הועתק'; } catch { const r = document.createRange(); r.selectNodeContents($('#r-code')); getSelection().removeAllRanges(); getSelection().addRange(r); b.textContent = 'הקוד מסומן'; }
+    setTimeout(() => { b.textContent = 'העתקה'; }, 2500);
+  }
+
   goRoom(race, wait) {
     const { room } = this;
     $('#room').hidden = true;
@@ -400,16 +416,18 @@ class Shell {
 
   lost(why) { this.room = null; this.forget(); this.home(); this.openRoom(); $('#r-say').textContent = why; }
 
-  leave() { const { room } = this; this.room = null; room?.close(); this.forget(); $('#room').hidden = true; if (this.mode !== 'menu') this.home(); }
+  leave() { const { room } = this; this.room = null; $('#net').hidden = true; $('#paused').hidden = true; if (room?.hosting && !room.race) room.shut(); else room?.close(); this.forget(); $('#room').hidden = true; if (this.mode !== 'menu') this.home(); }
 
   // Draws what the room is doing right now.
   showRoom() {
     const { room } = this;
-    if (!room?.id) return;
+    if (!room?.id || !room.open) return;
     const { race } = room;
+    $('#net').hidden = !(room.racing && room.alone > 7);
     if (room.racing && !this.done && (this.mode === 'run' || this.mode === 'paused')) return;
     if (race?.done && !this.done) { this.done = true; this.game.hush?.(); }
     if (race && !race.done && this.set && !this.set.solo && this.done) { this.watching(); return; }
+    const boss = room.players.find((p) => p.host)?.name || '';
     const dot = (p) => { const i = el('i'); i.style.background = COLOURS[p.i]; return i; };
     const button = (id, on, off, text) => { $(id).hidden = !on; $(id).disabled = !!off; if (text) $(id).textContent = text; };
     if (race && this.set && !this.set.solo) {
@@ -422,30 +440,36 @@ class Shell {
       $('#r-rows').replaceChildren(...(race.total || []).map((t, n) => {
         const r = race.table.find((x) => x.i === t.i);
         const li = el('li', t.id === room.id ? 'me' : '');
-        li.append(el('b', '', String(n + 1)), dot(t), el('span', 'who', t.name), el('small', '', r.in ? r.text : 'יצא'), el('em', '', String(t.pts)), el('small', 'pts', `+${r.pts}`));
+        li.append(el('b', '', String(n + 1)), dot(t), el('span', 'who', t.name), el('small', '', r.in ? r.text : 'התנתק'), el('em', '', String(t.pts)), el('small', 'pts', `+${r.pts}`));
         return li;
       }));
       const many = room.ready.length > 1;
       const nextName = !race.last && info.levels[race.lv + 1][0];
-      $('#r-more').textContent = !room.up ? 'מתחברים מחדש...' : !many ? 'כל השאר יצאו מהחדר.' : race.last ? `כל ${info.levels.length} השלבים מאחוריכם.` : `שלב ${race.lv + 2} מתוך ${info.levels.length}, ${nextName}, מתחיל בעוד ${Math.max(0, race.rest ?? room.pace)} שניות.`;
-      button('#r-again', true, !many, race.last ? 'גביע חדש' : 'השלב הבא');
+      $('#r-more').textContent = !room.up ? 'מתחברים מחדש...' : race.missed ? 'החיבור שלכם נפל באמצע השלב.' : race.cut ? 'החיבור לחברים נפל, אז השלב נסגר כאן.' : !many ? 'כל השאר יצאו מהחדר.' : race.last ? `כל ${info.levels.length} השלבים מאחוריכם.` : `שלב ${race.lv + 2} מתוך ${info.levels.length}, ${nextName}, מתחיל בעוד ${Math.max(0, race.rest ?? room.pace)} שניות.`;
+      button('#r-again', room.hosting, !many, race.last ? 'גביע חדש' : 'השלב הבא');
       return;
     }
     if ($('#r-wait').hidden) return;
+    const { hosting } = room;
     $('#r-t').textContent = room.late ? 'הם באמצע שלב' : room.ready.length === room.size ? 'כולם כאן' : 'מחכים לחברים';
     $('#r-code').textContent = room.code;
-    $('#r-people').replaceChildren(...Array.from({ length: room.size }, (_, i) => {
+    // Drawn again only when something has changed: a button must not vanish under a finger.
+    const key = JSON.stringify([room.players.map((q) => [q.id, q.name, q.host, q.here, q.away, q.busy]), hosting, room.size]);
+    if (key !== this.drawn) $('#r-people').replaceChildren(...Array.from({ length: room.size }, (_, i) => {
       const p = room.players[i];
       const li = el('li', p ? (p.id === room.id ? 'me' : '') : 'empty');
       if (!p) { li.append(dot({ i }), el('span', 'who', 'מקום פנוי')); return li; }
-      li.append(dot(p), el('span', 'who', p.name), el('small', '', p.id === room.id ? 'אתם' : p.busy ? 'משחק' : p.here ? 'מוכן' : 'באפליקציה אחרת'));
+      li.append(dot(p), el('span', 'who', p.name), el('small', '', [p.host ? 'מארח' : '', p.id === room.id ? 'אתם' : p.busy ? 'משחק' : !p.here ? 'לא מחובר כרגע' : p.away ? 'בחלון אחר' : p.host ? '' : 'מוכן'].filter(Boolean).join(' · ')));
+      if (hosting && p.id !== room.id) { const b = el('button', 'kick', 'הוצאה'); b.type = 'button'; b.setAttribute('aria-label', `להוציא את ${p.name} מהחדר`); b.addEventListener('click', () => room.kick(p.id)); li.append(b); }
       return li;
     }));
+    this.drawn = key;
     const n = room.ready.length;
     const { old } = room;
-    $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : old ? `אצל ${old} פתוחה גרסה ישנה של המשחק. צריך לרענן שם את הדף.` : room.late ? 'תיכנסו בשלב הבא.' : n === room.size ? 'השלב הראשון מתחיל מיד.' : room.players.length > n ? 'המשחק יתחיל כשכולם יחזרו למסך.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.';
-    button('#r-start', n > 1 && n < room.size && !room.late);
+    $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : old ? `אצל ${old} פתוחה גרסה ישנה של המשחק. צריך לרענן שם את הדף.` : room.late ? 'תיכנסו בשלב הבא.' : !hosting ? `מחכים ש${boss} יתחיל.` : n > 1 ? 'אתם המארחים. המשחק מתחיל כשתלחצו.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.';
+    button('#r-start', hosting, n < 2 || room.late, n < 2 ? 'מתחילים (צריך עוד אחד)' : n < room.size ? `מתחילים עם ${n}` : 'מתחילים');
     button('#r-share', room.players.length < room.size);
+    $('#r-wait .shut').textContent = hosting ? 'סגירת החדר' : 'יציאה';
   }
 
   // Finished before the others: their game can be watched until it is over.
@@ -539,6 +563,8 @@ class Shell {
 
   async shareCard(b) {
     const label = b.textContent;
+    const told = b.closest('section').querySelector('.told');
+    told.textContent = '';
     b.disabled = true;
     b.textContent = 'מצלם...';
     try {
@@ -547,12 +573,15 @@ class Shell {
       const line = `${this.result.ok ? 'עברתי את' : 'הגעתי עד'} שלב ${this.set.level + 1}: ${info.levels[this.set.level][0]}`;
       const file = new File([await resultCard($('#view'), { score: num(this.result.points), line, note: 'תעקפו אותי?', title: info.title, link: 'amirshaul.online/games' }).finally(() => undo?.())], `${ID}.jpg`, { type: 'image/jpeg' });
       const url = `https://www.amirshaul.online/games/${ID}`;
-      if (touch.matches && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: `עשיתי ${num(this.result.points)} נקודות ב${info.title}. תעקפו אותי? ${url}` });
-      else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
-      b.textContent = 'מוכן';
-    } catch (e) { b.textContent = e.name === 'AbortError' ? label : 'לא הצליח'; }
+      const text = `עשיתי ${num(this.result.points)} נקודות ב${info.title}. תעקפו אותי?`;
+      if (touch.matches && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text: `${text} ${url}` }); told.textContent = 'נשלח. עכשיו תורם לנסות.'; } else {
+        const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        const copied = await navigator.clipboard?.writeText(`${text} ${url}`).then(() => true, () => false);
+        told.textContent = `התמונה נשמרה בתיקיית ההורדות${copied ? ', והטקסט עם הקישור הועתק.' : '.'}`;
+      }
+    } catch (e) { told.textContent = e.name === 'AbortError' ? 'השיתוף בוטל.' : 'השיתוף לא הצליח. אפשר לנסות שוב, או לצלם את המסך.'; }
     b.disabled = false;
-    setTimeout(() => { b.textContent = label; }, 2600);
+    b.textContent = label;
   }
 
   /* --------------------------------------------------------- controls -- */
@@ -600,7 +629,7 @@ class Shell {
   }
 
   keyDown(code) {
-    if (code === 'KeyP' || code === 'Escape') { if (this.mode === 'run') this.pause(); else if (this.mode === 'paused') this.resume(); return; }
+    if (code === 'KeyP') { if (this.mode === 'paused' || !$('#paused').hidden) this.resume(); else if (this.mode === 'run') this.pause(); return; }
     if (this.mode === 'watch' && (code === 'ArrowLeft' || code === 'ArrowRight')) { this.watching(code === 'ArrowLeft' ? 1 : -1); return; }
     if (this.mode !== 'run' || this.keys.has(code)) return;
     this.keys.add(code);
@@ -636,8 +665,10 @@ class Shell {
     view.addEventListener('pointerup', end);
     view.addEventListener('pointercancel', end);
     addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' || e.key === 'Escape') { this.stepBack(); return; }
       if (/INPUT/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.code === 'Escape' && !$('#board').hidden) { this.shut(); return; }
+      if (/^(Space|Enter|NumpadEnter)$/.test(e.code) && /^(over|raced)$/.test(this.mode) && performance.now() - this.since < 900) { e.preventDefault(); return; }
+      if (/^[pPפ]$/.test(e.key) && e.code !== 'KeyP') { this.keyDown('KeyP'); return; }
       if (e.code === 'KeyM') { $('#mute').click(); return; }
       if (this.room && /^Digit[1-4]$/.test(e.code)) { this.room.say(Number(e.code[5]) - 1); return; }
       const box = $('#levels');
@@ -645,11 +676,20 @@ class Shell {
       if (this.mode === 'run' && /^(Arrow|Space|Tab)/.test(e.code)) e.preventDefault();
       if (!e.repeat) this.keyDown(e.code);
     });
-    addEventListener('keyup', (e) => this.keyUp(e.code));
+    addEventListener('keyup', (e) => { if (e.code === 'Space' && /^(over|raced)$/.test(this.mode) && performance.now() - this.since < 900) e.preventDefault(); this.keyUp(e.code); });
     addEventListener('blur', () => this.keys.clear());
     addEventListener('contextmenu', (e) => { if (e.target === view) e.preventDefault(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'run' && !this.room) this.pause(); this.sound.stop(); this.game?.hush?.(); } else if (this.mode === 'run' || this.mode === 'watch') this.sound.start(); });
     addEventListener('pagehide', () => this.room?.close());
+    // With friends the game goes on while this page is behind another one.
+    let behind = 0;
+    every(100, () => {
+      if (!document.hidden || !this.room || !this.game || !/^(run|watch)$/.test(this.mode)) { behind = 0; return; }
+      const now = performance.now();
+      let left = behind ? Math.min(2.5, (now - behind) / 1000) : 0.1;
+      behind = now;
+      for (; left > 0.001 && this.room; left -= 0.033) this.tick(Math.min(0.033, left));
+    });
 
     $('#play').addEventListener('click', () => { if (this.ready) this.solo(Math.min(this.saved.open, info.levels.length - 1)); });
     $('#go').addEventListener('click', () => this.solo(this.level));
@@ -676,11 +716,18 @@ class Shell {
     $('#r-start').addEventListener('click', () => this.room?.start());
     $('#r-again').addEventListener('click', () => this.room?.start());
     $('#r-share').addEventListener('click', () => this.invite());
+    $('#r-copy').addEventListener('click', () => this.copy());
     $('#r-leave').addEventListener('click', () => this.leave());
     $('#cam-prev').addEventListener('click', () => this.watching(-1));
     $('#cam-next').addEventListener('click', () => this.watching(1));
     $('#cam-home').addEventListener('click', () => this.leave());
     all('.says').forEach((box) => box.replaceChildren(...SAYS.map((t, i) => { const b = el('button', '', t); b.type = 'button'; b.addEventListener('click', () => this.room?.say(i)); return b; })));
+  }
+
+  // Escape always means one step back.
+  stepBack() {
+    if (!$('#board').hidden || !$('#room').hidden) { this.shut(); return; }
+    if (this.mode === 'paused' || !$('#paused').hidden) this.resume(); else if (this.mode === 'run') this.pause(); else if (this.mode === 'watch') this.leave(); else if (this.mode === 'over') this.home(); else if (this.mode === 'menu') this.tab('home');
   }
 
   shut() { if (!$('#board').hidden) $('#board').hidden = true; else if (!$('#room').hidden) this.leave(); this.back?.focus?.(); }

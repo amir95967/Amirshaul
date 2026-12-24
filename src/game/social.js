@@ -29,6 +29,7 @@ export class Social {
     document.querySelectorAll('.says').forEach((box) => box.replaceChildren(...SAYS.map((t, i) => { const b = el('button', '', t); b.type = 'button'; b.addEventListener('click', () => this.room?.say(i)); return b; })));
     $('#r-start').addEventListener('click', () => this.room?.start());
     $('#r-share').addEventListener('click', () => this.invite());
+    document.querySelectorAll('#r-stage input').forEach((q, i) => q.addEventListener('change', () => this.room?.choose({ stage: i })));
     $('#r-copy').addEventListener('click', () => this.copy());
     $('#r-again').addEventListener('click', () => this.room?.start());
     $('#r-leave').addEventListener('click', () => this.leave());
@@ -114,7 +115,7 @@ export class Social {
   }
 
   /* ---- room ---- */
-  step(name) { for (const s of ['r-new', 'r-join', 'r-wait', 'r-table']) $(`#${s}`).hidden = s !== name; }
+  step(name) { this.drawn = ''; for (const s of ['r-new', 'r-join', 'r-wait', 'r-table']) $(`#${s}`).hidden = s !== name; }
 
   openRoom() {
     this.back = document.activeElement;
@@ -127,7 +128,7 @@ export class Social {
     $('#r-go').textContent = joining ? 'נכנסים לחדר' : 'פותחים חדר';
     $('#r-go').disabled = false;
     $('#r-say').textContent = '';
-    $('#r-name').value = this.game.saved.nick || '';
+    $('#r-name').value = joining ? this.nick || '' : this.nick || this.game.saved.nick || '';
     $('#r-name').removeAttribute('aria-invalid');
     if (matchMedia('(pointer: fine)').matches) $('#r-name').focus({ preventScroll: true });
   }
@@ -136,13 +137,14 @@ export class Social {
     const name = cleanName($('#r-name').value);
     if (!name) { $('#r-say').textContent = 'צריך שם של 2 עד 14 אותיות, בלי קללות.'; $('#r-name').setAttribute('aria-invalid', 'true'); $('#r-name').focus(); return; }
     $('#r-name').removeAttribute('aria-invalid');
+    this.nick = name;
     this.game.saved.nick = name;
     this.game.save();
     $('#r-go').disabled = true;
     $('#r-go').textContent = 'מתחברים...';
     $('#r-say').textContent = '';
     const code = this.code || newCode($('#r-new input[name=size]:checked').value);
-    const room = new Room({ change: () => this.show(), go: (seed, wait) => this.go(seed, wait), moves: (m) => this.game.moves(m), closed: () => this.lost('החדר מלא.'), says: (who, what) => this.game.said(who, what) });
+    const room = new Room({ change: () => this.show(), go: (race, wait) => this.go(race, wait), moves: (m) => this.game.moves(m), closed: (why) => this.lost({ full: 'החדר מלא.', kicked: 'המארח הוציא אתכם מהחדר.', shut: 'המארח סגר את החדר.' }[why]), news: (t) => this.game.said({ name: '', i: 0 }, t), says: (who, what) => this.game.said(who, what) });
     this.room = room;
     try {
       await room.enter(name, code, this.before(code));
@@ -164,13 +166,13 @@ export class Social {
   // A phone may load the page again when one comes back from another app. Then we return as the same player.
   before(code) { try { const m = JSON.parse(sessionStorage.getItem('race-me')); return m?.code === code ? m : {}; } catch { return {}; } }
 
-  remember() { const { room } = this; try { sessionStorage.setItem('race-me', JSON.stringify({ code: room.code, id: room.id, since: room.since, wins: room.wins })); } catch { /* private mode */ } }
+  remember() { const { room } = this; try { sessionStorage.setItem('race-me', JSON.stringify({ code: room.code, id: room.id, since: room.since, wins: room.wins, name: room.name })); } catch { /* private mode */ } }
 
   // Called once the game is ready to be played.
   arrive() {
     if (!this.code) return;
     this.openRoom();
-    if (this.before(this.code).id && cleanName(this.game.saved.nick)) this.create();
+    if (this.before(this.code).id && cleanName(this.before(this.code).name)) { this.nick = this.before(this.code).name; $('#r-name').value = this.nick; this.create(); }
   }
 
   forget() { this.code = ''; try { sessionStorage.removeItem('race-me'); } catch { /* private mode */ } this.address(''); }
@@ -203,17 +205,21 @@ export class Social {
 
   show() {
     const { room } = this;
-    if (!room?.id) return;
+    if (!room?.id || !room.open) return;
     const all = room.players;
+    const { race } = room;
     this.game.rivals(all.filter((p) => p.i !== room.me && !p.fresh));
+    this.game.alone?.(room.racing && room.alone > 7);
     if (room.racing && !this.game.finished()) return;
-    if (room.race?.done) this.game.halt(room.race.table[0]?.id === room.id);
+    if (race?.done) this.game.halt(race.table[0]?.id === room.id);
     // Out of the race, or home first: the others can be watched until they are done as well.
-    else if (room.race && this.game.watch()) { $('#room').hidden = true; return; }
+    else if (race && this.game.watch()) { $('#room').hidden = true; return; }
     const dot = (p) => { const i = el('i'); i.style.background = COLOURS[p.i]; return i; };
     const button = (id, on, off) => { $(id).hidden = !on; $(id).disabled = !!off; };
-    if (room.race) {
-      const { table, done, m, names } = room.race;
+    const boss = all.find((p) => p.host)?.name || '';
+    const here = room.ready.length;
+    if (race) {
+      const { table, done, m, names } = race;
       this.step('r-table');
       this.remember();
       $('#r-t').textContent = !done ? 'מחכים לאחרונים' : table[0].id === room.id ? 'ניצחתם!' : `${names[table[0].i]} במקום הראשון`;
@@ -221,37 +227,46 @@ export class Social {
       $('#r-rows').replaceChildren(...[...table, ...wait].map((r, n) => {
         const li = el('li', r.id === room.id ? 'me' : '');
         const w = all.find((p) => p.id === r.id)?.wins || 0;
-        li.append(el('b', '', r.in ? String(n + 1) : '·'), dot(r), el('span', 'who', names[r.i]), el('small', '', w ? (w === 1 ? 'ניצחון אחד' : `${w} ניצחונות`) : ''), el('em', '', r.time ? mmss(r.time) : r.in ? `${Math.round(r.far * 25)}%` : done ? 'יצא' : 'עוד רץ'));
+        li.append(el('b', '', done || r.in ? String(n + 1) : '·'), dot(r), el('span', 'who', names[r.i]), el('small', '', done && !r.in ? 'התנתק' : w ? (w === 1 ? 'ניצחון אחד' : `${w} ניצחונות`) : ''), el('em', '', r.time ? mmss(r.time) : done || r.in ? `${Math.round(r.dist || 0).toLocaleString('en-US')} מ׳` : 'עוד רץ'));
         return li;
       }));
-      button('#r-again', done, room.ready.length < 2);
-      $('#r-more').textContent = !done ? '' : room.late ? 'החברים כבר במרוץ הבא. תיכנסו לסיבוב שאחריו.' : room.ready.length < 2 ? 'למרוץ חוזר צריך שעוד מישהו יהיה במסך.' : '';
+      button('#r-again', done && room.hosting, here < 2);
+      $('#r-more').textContent = !done ? '' : race.missed ? 'החיבור שלכם נפל באמצע, והמרוץ נגמר בינתיים.' : race.cut ? 'החיבור לחברים נפל, אז המרוץ נסגר כאן. התוצאה אצלם יכולה להיות אחרת.' : room.late ? 'החברים כבר במרוץ הבא. תיכנסו לסיבוב שאחריו.' : here < 2 ? 'למרוץ חוזר צריך שעוד מישהו יהיה מחובר.' : room.hosting ? '' : `${boss} מתחיל את המרוץ הבא.`;
       $('#room').hidden = false;
       return;
     }
     if ($('#r-wait').hidden) return;
-    const { old } = room;
-    const here = room.ready.length;
+    const { old, hosting } = room;
     $('#r-t').textContent = all.length < room.size ? 'מחכים לחברים' : here < room.size ? 'כולם בחדר' : 'כולם כאן';
     $('#r-code').textContent = room.code;
-    $('#r-people').replaceChildren(...Array.from({ length: room.size }, (_, n) => {
+    // Drawn again only when something has changed: a button must not vanish under a finger.
+    const key = JSON.stringify([all.map((q) => [q.id, q.name, q.host, q.here, q.away, q.busy]), hosting, room.size]);
+    if (key !== this.drawn) $('#r-people').replaceChildren(...Array.from({ length: room.size }, (_, n) => {
       const p = all[n];
       const li = el('li', p ? (p.id === room.id ? 'me' : p.here ? '' : 'empty') : 'empty');
-      if (p) li.append(dot(p), el('span', 'who', p.name), el('small', '', p.id === room.id ? 'אתם' : p.here ? 'מוכן' : 'באפליקציה אחרת'));
-      else li.append(el('i'), el('span', 'who', 'מקום פנוי'));
+      if (!p) { li.append(el('i'), el('span', 'who', 'מקום פנוי')); return li; }
+      li.append(dot(p), el('span', 'who', p.name), el('small', '', [p.host ? 'מארח' : '', p.id === room.id ? 'אתם' : !p.here ? 'לא מחובר כרגע' : p.away ? 'בחלון אחר' : p.host ? '' : 'מוכן'].filter(Boolean).join(' · ')));
+      if (hosting && p.id !== room.id) { const b = el('button', 'kick', 'הוצאה'); b.type = 'button'; b.setAttribute('aria-label', `להוציא את ${p.name} מהחדר`); b.addEventListener('click', () => room.kick(p.id)); li.append(b); }
       return li;
     }));
-    button('#r-start', true, here < 2 || room.late);
+    this.drawn = key;
+    const at = Math.min(STAGES.length - 1, Math.max(0, Math.round(Number(room.option.stage) || 0)));
+    $('#r-stage').hidden = !hosting;
+    document.querySelectorAll('#r-stage input').forEach((q, i) => { q.checked = i === at; });
+    button('#r-start', hosting, here < 2 || room.late);
+    button('#r-share', all.length < room.size);
     $('#r-start').textContent = here < 2 ? 'מתחילים (צריך עוד אחד)' : here < room.size ? `מתחילים עם ${here}` : 'מתחילים';
-    $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : old ? `אצל ${old} פתוחה גרסה ישנה של המשחק. צריך לרענן שם את הדף.` : room.late ? 'יש עכשיו מרוץ בחדר. תיכנסו לסיבוב הבא.' : here === room.size ? 'מתחילים מיד...' : all.length === room.size ? 'המרוץ יתחיל כשכולם יחזרו למסך.' : here > 1 ? 'אפשר להתחיל עכשיו, או לחכות שהחדר יתמלא.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.';
+    $('#r-wait .shut').textContent = hosting ? 'סגירת החדר' : 'יציאה';
+    $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : old ? `אצל ${old} פתוחה גרסה ישנה של המשחק. צריך לרענן שם את הדף.` : room.late ? 'יש עכשיו מרוץ בחדר. תיכנסו לסיבוב הבא.' : hosting ? (here > 1 ? 'אתם המארחים. המרוץ מתחיל כשתלחצו.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.') : `מחכים ש${boss} יתחיל. מתחילים מ${STAGES[at].title}.`;
   }
 
-  go(seed, wait) { $('#room').hidden = true; $('#board').hidden = true; this.game.race(seed, wait); }
+  go(race, wait) { $('#room').hidden = true; $('#board').hidden = true; this.game.race(race, wait); }
 
   lost(text) { this.room = null; this.forget(); this.game.leave(); this.openRoom(); $('#r-say').textContent = text; }
 
   leave() {
-    this.room?.close();
+    // While waiting, the host closes the room for everybody; later on the next one takes over.
+    if (this.room?.hosting && !this.room.race) this.room.shut(); else this.room?.close();
     this.room = null;
     if (this.code) this.forget();
     $('#room').hidden = true;

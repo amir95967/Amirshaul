@@ -123,7 +123,7 @@ form.name p:empty, #b-sum:empty, #r-say:empty, #r-more:empty, #r-hint:empty { di
 #room p { font-size: 17px; line-height: 1.4; }
 #r-wait, #r-table { margin-top: 10px; } #r-hint, #r-more, #b-sum { margin-top: 12px; }
 #r-say { color: var(--y); font-weight: 700; }
-#r-code { font-weight: 900; font-size: 24px; letter-spacing: .12em; color: var(--y); user-select: all; -webkit-user-select: all; }
+#r-code { font-weight: 900; font-size: 22px; letter-spacing: .09em; color: var(--y); user-select: all; -webkit-user-select: all; }
 fieldset { margin: 0; padding: 0; border: 0; display: flex; gap: 8px; } legend { padding: 0; margin-bottom: 5px; font-size: 16px; font-weight: 700; }
 fieldset label { flex: 1; position: relative; } fieldset input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
 fieldset span { display: grid; place-content: center; min-height: 54px; border: 2px solid rgb(255 255 255 / .38); border-radius: 13px; font-size: 24px; font-weight: 900; }
@@ -278,7 +278,7 @@ body[data-card=closet] #menu::before, body[data-card=closet] #menu > * { opacity
 #stages .life { background: linear-gradient(#8fb4dc, #c9a877); } #stages .space { background: linear-gradient(#27306b, #7d4b93); } #stages .sea { background: linear-gradient(#36b6c8, #0f6f8c); } #stages .future { background: linear-gradient(#5b2a86, #d63f9a); }
 .told { margin-top: 10px; font-size: 16px; font-weight: 700; } .told:empty { display: none; } .card .told { color: var(--y); }
 [aria-invalid=true] { border-color: var(--red); box-shadow: 0 0 0 3px rgb(228 68 46 / .45); } form.name p { color: inherit; }
-.code { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; } #r-copy { min-height: 44px; margin-inline-start: auto; padding: 0 16px; background: rgb(255 255 255 / .13); color: var(--w); border: 0; border-radius: 11px; font-size: 16px; font-weight: 800; }
+.code { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; } #r-copy { min-height: 44px; margin-inline-start: auto; padding: 0 13px; background: rgb(255 255 255 / .13); color: var(--w); border: 0; border-radius: 11px; font-size: 16px; font-weight: 800; }
 #r-wait .line:disabled { opacity: .5; cursor: default; } #r-wait #r-start { flex: 1 1 100%; } #r-wait #r-start:not(:disabled) { background: var(--y); color: var(--ink); border-color: var(--y); min-height: 60px; font-size: 21px; }
 #how { z-index: 7; } .ways { display: grid; gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; } .ways li { display: grid; grid-template-columns: 38px 1fr; gap: 12px; align-items: start; } .ways p { font-size: 17px; line-height: 1.38; } .ways b { display: block; font-size: 19px; font-weight: 900; } .ways .touch, .ways .keys { display: none; } .ways .keys { display: inline; } @media (pointer: coarse) { .ways .touch { display: inline; } .ways .keys { display: none; } }
 .ways svg, #l-list svg { width: 100%; fill: none; stroke: var(--y); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -291,3 +291,9 @@ body[data-mode=over] #toast { top: calc(var(--t) + 40px) !important; }
 @media (max-height: 460px) { .me .line { padding: 0 9px; font-size: 14.5px; } .ways { grid-template-columns: 1fr 1fr; gap: 8px 16px; } .ways p { font-size: 15px; } }
 @media (min-aspect-ratio: 1/1) { body[data-mode=over] #toast { justify-items: start; } }
 @media (max-height: 460px) { body[data-card=closet] #locker { width: min(52vw, 460px); } #how h2 { font-size: 30px; } #how .ways { margin-top: 8px; } #how .acts { position: sticky; bottom: -16px; margin-inline: -20px; padding: 8px 20px 16px; background: #17181b; } #how .big { min-height: 46px; } }
+
+/* ---- the host, and a line that fell ---- */
+.kick { min-height: 34px; padding: 0 12px; background: rgb(255 255 255 / .13); color: inherit; border: 0; border-radius: 9px; font-size: 14.5px; font-weight: 800; }
+#r-stage { margin-top: 12px; } #r-stage span { min-height: 46px; font-size: 17px; }
+#net { position: fixed; z-index: 9; top: calc(var(--t) + 120px); inset-inline: var(--s); margin: auto; width: max-content; max-width: calc(100% - 2 * var(--s)); padding: 9px 20px; background: var(--red); color: var(--w); border-radius: 12px; font-weight: 800; }
+#cam-me { font-weight: 800; color: var(--y); } #cam-me:empty { display: none; }

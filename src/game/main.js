@@ -15,6 +15,7 @@ import { Lens } from './post.js';
 import { mat, breathe, ready, release, setSharpness } from './mats.js';
 import { Sound } from './audio.js';
 import { HALF } from './track.js';
+import { every } from './ticker.js';
 
 const $ = (s) => document.querySelector(s);
 const chapterOf = (ci) => CHAPTERS[ci];
@@ -184,15 +185,29 @@ function announce(ci) {
 
 function sums(el, rows) { el.innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); }
 
+// The place in a race. Two who run side by side do not change places at every step.
+function standing() {
+  let n = 1;
+  for (const r of rivals.values()) {
+    if (!r.to || r.spirit) continue;
+    const by = r.to.dist + (r.to.state === 'run' ? r.to.speed * Math.min(r.age, 0.4) : 0) - run.dist;
+    r.ahead = r.to.state === 'win' || (r.ahead ? by > -2.5 : by > 2.5);
+    if (r.ahead) n += 1;
+  }
+  return n;
+}
+
 let hudText = '';
 let powerText = '';
 function hud() {
-  const place = race ? 1 + [...rivals.values()].filter((r) => r.to && (r.to.state === 'win' || r.to.progress > run.progress)).length : 0;
-  const s = `${run.score}|${run.skills.length}|${place}|${rivals.size}|${run.stage}`;
+  const place = race ? standing() : 0;
+  // In a race it is the way that counts, so the way is what is shown.
+  const points = race ? Math.round(run.dist) : run.score;
+  const s = `${points}|${run.skills.length}|${place}|${rivals.size}|${run.stage}`;
   if (s !== hudText) {
     hudText = s;
-    $('#score').textContent = run.score.toLocaleString('en-US');
-    $('#sub').textContent = race ? `מקום ${place} מתוך ${rivals.size + 1}` : run.stage ? STAGES[run.stage].title : `${run.skills.length} כישורים`;
+    $('#score').textContent = points.toLocaleString('en-US');
+    $('#sub').textContent = race ? `מטר · מקום ${place} מתוך ${rivals.size + 1}` : run.stage ? STAGES[run.stage].title : `${run.skills.length} כישורים`;
   }
   road(run.progress);
   $('#ai').hidden = run.ai <= 0;
@@ -283,7 +298,7 @@ function emit(what, x) {
     burst(here, 22, PARTY, 7, 0.3);
     sound.play(what);
     shake = what === 'stumble' ? 0.55 : 0.2;
-    if (what === 'stumble') { spotless = false; navigator.vibrate?.(60); toast('הכבלים מתקרבים!', '', 1500); }
+    if (what === 'stumble') { spotless = false; navigator.vibrate?.(60); toast(race ? 'נתקלתם<b>עוד פעם עכשיו, ואתם בחוץ</b>' : 'הכבלים מתקרבים!', race ? 'ch' : '', race ? 2200 : 1500); }
     return;
   }
   if (what === 'chapter') {
@@ -355,7 +370,7 @@ function fresh(opts) {
 // from: a chapter to go on from; stage: where a new game starts; daily: the road of the day
 function begin(opts = {}, swing = true) {
   sound.wake();
-  const start = opts.carry ? setup.stage : opts.daily || race || opts.endless ? 0 : opts.stage ?? stage;
+  const start = opts.carry ? setup.stage : race ? race.stage : opts.daily || opts.endless ? 0 : opts.stage ?? stage;
   const at = opts.from ?? STAGES[start].from;
   if (!opts.carry) legs = [];
   spare = 0;
@@ -497,7 +512,8 @@ function setRivals(list) {
     ring.visible = false;
     const map = letters([p.name], { w: 420, h: 110, bg: '#141517', fg: colour, sizes: [74], radius: 34, border: 7, edge: colour, stretch: false });
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false }));
-    tag.scale.set(1.3, 0.34, 1);
+    tag.scale.set(1, 0.26, 1);
+    tag.material.opacity = 0.92;
     tag.renderOrder = 5;
     tag.visible = false;
     scene.add(mate.root, ring, tag);
@@ -508,6 +524,9 @@ function setRivals(list) {
   }
 }
 
+const v3 = new THREE.Vector3();
+const v4 = new THREE.Vector3();
+let reachOf = 6; // how far in front of the camera the runner himself is
 function drawRivals(dt) {
   if (ghost && rivals.has(GHOST)) {
     const g = ghost.run;
@@ -524,11 +543,15 @@ function drawRivals(dt) {
     const seen = !!g && (!!race || r.spirit) && mode !== 'over' && r.gone < 2.4;
     r.runner.root.visible = seen;
     r.ring.visible = seen && s.state !== 'fell';
-    r.tag.visible = seen;
+    const body = seen && !!r.runner.wear;
+    r.runner.root.visible = body;
+    r.ring.visible = body && s.state !== 'fell';
+    r.tag.visible = body;
     if (!seen) { r.seg = -1; continue; }
     // Between messages he keeps running at the speed he last had.
     r.age += dt;
-    const ahead = s.d + (s.state === 'run' ? s.speed * Math.min(r.age, 0.35) : 0);
+    // Never past the corner of his street: he has not turned yet as far as is known here.
+    const ahead = Math.min(s.d + (s.state === 'run' ? s.speed * Math.min(r.age, 0.35) : 0), seg.turn ? seg.len + 1.2 : seg.len + 4);
     if (r.seg !== s.seg) { r.seg = s.seg; r.d = ahead; r.x = s.x; r.y = s.y; }
     const k = r.spirit ? 1 : Math.min(1, dt * 12);
     r.d += s.speed * dt * (s.state === 'run' && r.age < 0.35 ? 1 : 0);
@@ -542,10 +565,13 @@ function drawRivals(dt) {
     r.runner.root.rotation.y = r.face;
     r.runner.animate(dt, { speed: s.speed, y: r.y, vy: s.vy, slide: s.slide ? 0.5 : 0, lean: 0, state: s.state, hurt: 0, menu: !!race && performance.now() < race.start, t: clock, style: styleAt(seg.ci) });
     r.ring.position.set(v2.x, 0.03, v2.z);
-    // From a camera far away the name is drawn larger, so that it can still be read.
-    const size = mode === 'watch' ? 1.25 : 1;
-    r.tag.scale.set(1.3 * size, 0.34 * size, 1);
-    r.tag.position.set(v2.x, r.y + 2.45, v2.z);
+    // The name keeps the same size on the screen however far he is, and is left out for whoever is beside or behind.
+    const far = camera.position.distanceTo(v3.set(v2.x, r.y + 2.2, v2.z));
+    const front = v3.sub(camera.position).dot(camera.getWorldDirection(v4));
+    const size = Math.min(1.5, Math.max(0.34, far * Math.tan((camera.fov * Math.PI) / 360) * 0.19 * (W < H ? 0.62 : 1)));
+    r.tag.visible = body && s.state === 'run' && (mode === 'watch' || (front > reachOf + 0.8 && far < 75));
+    r.tag.scale.set(size, size * 0.26, 1);
+    r.tag.position.set(v2.x, r.y + 2.12 + size * 0.2, v2.z);
   }
 }
 
@@ -593,6 +619,8 @@ function guard(dt) {
   run.x = r.x;
   road(race.mine || 0);
   const place = 1 + [...rivals.values()].filter((q) => q !== r && q.to && q.to.progress > s.progress).length + ((race.mine || 0) > s.progress ? 1 : 0);
+  const mine = race.mine >= STAGES.length ? 'סיימתם את המרוץ!' : `נפסלתם אחרי ${Math.round(race.dist || 0).toLocaleString('en-US')} מטר. התוצאות יופיעו כשכולם יסיימו.`;
+  if ($('#cam-me').textContent !== mine) $('#cam-me').textContent = mine;
   const where = s.state === 'run' ? (r.age > 2 ? 'אין אות כרגע' : chapterOf(run.seg.ci).title) : s.state === 'win' ? 'עבר בדלת האחרונה' : 'נפסל';
   const text = `מקום ${place} · ${where}`;
   if ($('#cam-at').textContent !== text) $('#cam-at').textContent = text;
@@ -691,21 +719,25 @@ const game = {
   rivals: setRivals,
   moves(m) { for (const [i, s] of Object.entries(m)) { const r = rivals.get(Number(i)); if (r) { r.to = s; r.age = 0; } } },
   finished: () => !race || race.done,
+  alone(on) { $('#net').hidden = !on || !race; },
   halt(won) {
-    if (!race || race.over) return;
+    if (!race || (race.over && mode === 'raced')) return;
     race.done = true;
     race.over = true;
+    $('#count').hidden = true;
+    $('#net').hidden = true;
     sound.stop();
     show('raced');
     if (won) player.medal('race');
   },
   watch: () => mode === 'watch' || (!!race && watch()),
   said(who, text) { talk(who, text); },
-  race(seed, wait) {
-    race = { start: performance.now() + wait, done: false, over: false, mine: 0 };
+  race({ seed, o }, wait) {
+    race = { start: performance.now() + wait, done: false, over: false, mine: 0, dist: 0, stage: Math.min(STAGES.length - 1, Math.max(0, Math.round(Number(o?.stage) || 0))) };
+    away = 0;
     eye.i = -1;
     ticks = 9;
-    for (const r of rivals.values()) { r.to = null; r.seg = -1; }
+    for (const r of rivals.values()) { r.to = null; r.seg = -1; r.ahead = false; }
     begin({ seed }, false);
     sound.stop();
     // Everyone starts in a lane of their own, the fourth a step behind.
@@ -729,11 +761,12 @@ function raced() {
   const won = run.state === 'win';
   race.done = true;
   race.mine = won ? STAGES.length : run.progress;
+  race.dist = run.dist;
   player.earn(run.score);
   sound.stop();
   if (!won) { flash(); toast('נפסלתם<b>עוברים למצלמות</b>', 'ch', 2600); }
   show('raced');
-  social.room?.end(won ? (performance.now() - race.start) / 1000 : null, race.mine);
+  social.room?.end(won ? (performance.now() - race.start) / 1000 : null, race.mine, run.dist);
   social.show();
 }
 
@@ -822,7 +855,8 @@ function tick(dt) {
       for (; spare >= STEP; spare -= STEP) { run.step(STEP); if (ghost) ghostStep(); }
     }
     if (api.still) world.work(0, 1e9);
-    if (api.auto) autopilot(run, { slip: api.slip || 0 });
+    // Away in another tab during a race: for a while he finds the way by himself.
+    if (api.auto || (race && document.hidden && away < 20)) autopilot(run, { slip: api.slip || 0 });
     hud();
   }
   if (ending) {
@@ -908,6 +942,7 @@ function tick(dt) {
   const a = yaw + Math.PI * (1 - k);
   forward(a, v2);
   const reach = menuBack + (back - menuBack) * k + (down ? Math.min(1.5, over) : 0);
+  reachOf = reach;
   camShift += (-now.x * 0.38 - camShift) * Math.min(1, dt * 9);
   const px = runner.root.position.x;
   const pz = runner.root.position.z;
@@ -1093,7 +1128,7 @@ addEventListener('keydown', (e) => {
   if (mode === 'watch' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { swap(e.code === 'ArrowLeft' ? 1 : -1); return; }
   // A thumb still jumping when he falls must not press the button that has just appeared.
   if (/^(Space|Enter|NumpadEnter)$/.test(e.code) && (mode === 'over' || mode === 'win' || mode === 'raced') && performance.now() - since < 900) { e.preventDefault(); return; }
-  if (e.code === 'KeyP' || /^[pPפ]$/.test(e.key)) { if (mode === 'run') pause(); else if (mode === 'paused') resume(); return; }
+  if (e.code === 'KeyP' || /^[pPפ]$/.test(e.key)) { if (mode === 'paused' || !$('#paused').hidden) resume(); else if (mode === 'run') pause(); return; }
   if (mode !== 'run' || !KEYS[e.code] || (race && performance.now() < race.start)) return;
   e.preventDefault();
   if (!e.repeat) run.input(KEYS[e.code]);
@@ -1105,7 +1140,7 @@ function back() {
   if (!$('#how').hidden) { how(false); return; }
   if (!$('#board').hidden || !$('#room').hidden) { social.shut(); return; }
   if (!$('#locker').hidden) { player.shut(); return; }
-  if (mode === 'run') pause(); else if (mode === 'paused') resume(); else if (mode === 'watch') social.leave(); else if (mode === 'over' || mode === 'win') home(); else if (mode === 'menu') { tab('home'); pick(0); }
+  if (mode === 'paused' || !$('#paused').hidden) resume(); else if (mode === 'run') pause(); else if (mode === 'watch') social.leave(); else if (mode === 'over' || mode === 'win') home(); else if (mode === 'menu') { tab('home'); pick(0); }
 }
 let asked2 = null;
 function how(open) {
@@ -1135,12 +1170,32 @@ view.addEventListener('pointerup', lift);
 view.addEventListener('pointercancel', lift);
 addEventListener('contextmenu', (e) => { if (e.target === view) e.preventDefault(); });
 
-function pause() { if (mode !== 'run' || (ending && !race)) return; show('paused'); $('#paused .restart').hidden = !!race; sound.stop(); $('#resume').focus({ preventScroll: true }); }
-function resume() { if (mode !== 'paused') return; show('run'); sound.wake(); if (!race || performance.now() > race.start) sound.start(); last = performance.now(); wake(); }
+function pause() {
+  if (mode !== 'run' || (ending && !race)) return;
+  if (race) { veil(true); return; }
+  show('paused'); $('#paused .restart').hidden = false; $('#p-race').hidden = true; sound.stop(); $('#resume').focus({ preventScroll: true });
+}
+// In a race the others go on running, and so does he: the card only asks whether to leave.
+function veil(on) { $('#paused').hidden = !on; $('#paused .restart').hidden = on; $('#p-race').hidden = !on; if (on) $('#resume').focus({ preventScroll: true }); }
+function resume() {
+  if (race && mode === 'run') { veil(false); return; }
+  if (mode !== 'paused') return; show('run'); sound.wake(); if (!race || performance.now() > race.start) sound.start(); last = performance.now(); wake();
+}
+// A race goes on while this page is behind another one.
+let away = 0;
+let behind = 0;
+every(100, () => {
+  if (!document.hidden || !race || !run || !(mode === 'run' || mode === 'watch')) { behind = 0; return; }
+  const now = performance.now();
+  let left = behind ? Math.min(2.5, (now - behind) / 1000) : 0.1;
+  behind = now;
+  if (performance.now() > race.start) away += left;
+  for (; left > 0.001 && race; left -= 0.033) tick(Math.min(0.033, left));
+});
 
 $('#pause').addEventListener('click', pause);
 $('#resume').addEventListener('click', resume);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); sound.stop(); } else { last = performance.now(); if (mode === 'run' || mode === 'watch') sound.start(); wake(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (!race) pause(); sound.stop(); } else { last = performance.now(); if (mode === 'run' || mode === 'watch') sound.start(); wake(); } });
 const muteLook = () => $('#mute').setAttribute('aria-pressed', String(saved.mute));
 $('#mute').addEventListener('click', () => { saved.mute = !saved.mute; sound.setMuted(saved.mute); muteLook(); save(); $('#mute').blur(); });
 $('#play').addEventListener('click', () => begin());
@@ -1285,7 +1340,7 @@ async function boot() {
   scene.add(runner.root, foot, monster.root, monster.shadow, coins, bits);
   size();
   addEventListener('resize', () => { size(); if (mode === 'paused' || mode === 'win' || mode === 'over') draw(); });
-  view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); pause(); });
+  view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (!race) pause(); });
   view.addEventListener('webglcontextrestored', () => { size(); wake(); });
   muteLook();
 
