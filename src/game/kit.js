@@ -177,7 +177,7 @@ export class Kit {
   }
 }
 const cache = new Map();
-const FLAT = new Set(['glow', 'shade', 'mark', 'ray', 'jelly', 'wet', 'asphalt', 'pavers', 'dirt', 'tiles', 'floor']);
+const FLAT = new Set(['glow', 'shade', 'mark', 'ray', 'jelly', 'wet', 'rock', 'coral', 'weed', 'asphalt', 'pavers', 'dirt', 'tiles', 'floor']);
 
 // The soft dark patch where a thing stands on the ground, and a row of equal parts.
 export const shade = (k, x, d, w, l, y = 0.012) => k.quad('shade', x, y, -d, w, l, { rx: -Math.PI / 2, uv: [1, 1] });

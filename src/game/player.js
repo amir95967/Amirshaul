@@ -55,7 +55,7 @@ export class Player {
     this.saved.medals[id] = 1;
     this.save();
     const m = MEDALS.find((q) => q[0] === id);
-    this.on.toast(`הישג חדש<b>${m[1]}</b>${WEAR.filter((w) => w[2](this)).length > had ? 'נפתח פריט חדש בארון' : m[2]}`);
+    this.on.toast(`הישג חדש<b>${m[1]}</b><span>${WEAR.filter((w) => w[2](this)).length > had ? 'נפתח פריט חדש בארון' : m[2]}</span>`);
     this.on.sound();
     this.draw();
   }
@@ -66,7 +66,7 @@ export class Player {
     this.saved.xp += Math.max(0, Math.round(points));
     this.save();
     this.draw();
-    if (this.rank > was) { const gift = WEAR.find((w) => w[3] === `דרגת ${RANKS[this.rank][1]}`); this.on.toast(`עליתם דרגה<b>${RANKS[this.rank][1]}</b>${gift ? `נפתח בארון: ${gift[1]}` : ''}`); this.on.sound(); }
+    if (this.rank > was) { const gift = WEAR.find((w) => w[3] === `דרגת ${RANKS[this.rank][1]}`); this.on.toast(`עליתם דרגה<b>${RANKS[this.rank][1]}</b><span>${gift ? `נפתח בארון: ${gift[1]}` : ''}</span>`); this.on.sound(); }
   }
 
   day(d) { if (!this.saved.days.includes(d)) { this.saved.days = [...this.saved.days, d].slice(-10); this.save(); } if (this.saved.days.length >= 3) this.medal('days'); }

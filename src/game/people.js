@@ -386,6 +386,9 @@ export class Runner {
     return job;
   }
 
+  // On his feet again, as if nothing had happened.
+  rise() { for (const k of Object.keys(this.w)) this.w[k] = 0; this.lean = 0; this.last = null; }
+
   // What he wears on his head: a key of HATS, or nothing.
   hat(name = this.cap) { this.cap = name; for (const [k, g] of this.wear?.top || []) g.visible = k === name; }
 

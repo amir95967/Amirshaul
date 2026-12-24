@@ -9,24 +9,25 @@ const TAU = PI * 2;
 
 export const PLACES = {
   space: { road: 'hull', walk: null, wide: 1, kerb: null, mark: null, ground: null, needs: ['hull', 'rock', 'paint', 'metal'], open: 1 },
-  sea: { road: 'pavers', walk: null, wide: 1.2, kerb: null, mark: null, ground: 'sand', needs: ['pavers', 'sand', 'rock', 'shikun', 'concrete', 'wood', 'paint', 'metal', 'canvas', 'bark', 'weed'] },
+  sea: { road: 'pavers', walk: null, wide: 1.2, kerb: null, mark: null, ground: 'sand', needs: ['pavers', 'sand', 'rock', 'coral', 'shikun', 'concrete', 'wood', 'paint', 'metal', 'canvas', 'bark', 'weed'] },
   future: { road: 'wet', walk: null, wide: 4.6, kerb: null, mark: null, ground: 'black', needs: ['asphalt', 'wet', 'neon', 'concrete', 'paint', 'metal', 'hull', 'bark', 'bloom'], depth: -46, mirror: 1 },
 };
 
 /* ------------------------------------------------------------- shapes -- */
 const wobble = (x, y, z, s) => Math.sin(x * 2.1 + s) * Math.cos(y * 2.7 + s * 1.7) * 0.5 + Math.sin(z * 3.9 + s * 2.3 + x) * 0.28 + Math.cos(x * 6.1 - y * 5.3 + s) * 0.13 + Math.sin(y * 9.7 + z * 8.3 + s) * 0.06;
 const rocks = [];
-function rock(n) {
-  n %= 5;
+// Five rocks, each in full and in a lighter version for small ones and those far off.
+function rock(n, small) {
+  n = (n % 5) + (small ? 5 : 0);
   if (rocks[n]) return rocks[n];
-  const g = new THREE.SphereGeometry(1, 22, 15);
+  const g = small ? new THREE.SphereGeometry(1, 11, 8) : new THREE.SphereGeometry(1, 22, 15);
   const p = g.attributes.position;
-  for (let i = 0; i < p.count; i += 1) { const x = p.getX(i); const y = p.getY(i); const z = p.getZ(i); const k = 1 + wobble(x, y, z, n * 5.3) * 0.36; p.setXYZ(i, x * k, y * k, z * k); }
+  for (let i = 0; i < p.count; i += 1) { const x = p.getX(i); const y = p.getY(i); const z = p.getZ(i); const k = 1 + wobble(x, y, z, (n % 5) * 5.3) * 0.36; p.setXYZ(i, x * k, y * k, z * k); }
   g.computeVertexNormals();
   rocks[n] = g;
   return g;
 }
-const stone = (k, r, x, y, z, s, o = {}) => k.shape('rock', rock(Math.floor(r() * 5)), x, y, z, { s: [s * (0.8 + r() * 0.5), s * (0.65 + r() * 0.4), s * (0.8 + r() * 0.5)], rx: r() * 6, ry: r() * 6, uv: [Math.max(1, Math.round(s * 1.1)) * 2, Math.max(1, Math.round(s * 1.1))], ...o });
+const stone = (k, r, x, y, z, s, o = {}) => k.shape('rock', rock(Math.floor(r() * 5), s < 3.6), x, y, z, { s: [s * (0.8 + r() * 0.5), s * (0.65 + r() * 0.4), s * (0.8 + r() * 0.5)], rx: r() * 6, ry: r() * 6, uv: [Math.max(1, Math.round(s * 1.1)) * 2, Math.max(1, Math.round(s * 1.1))], ...o });
 // A soft beam of light: a tall card that fades at its ends.
 const beam = (k, x, y, z, w, h, o) => k.shape('ray', card, x, y, z, { ...o, s: [w, h, 1] });
 const card = new THREE.PlaneGeometry(1, 1);
@@ -54,7 +55,7 @@ export const RAIL = {
       const f = q - Math.floor(q);
       const l = Math.min(1.8, to - d);
       if (f > 0.24) k.box('concrete', s * (HALF + 0.3), 0.06 + f * 0.05, -(d + l / 2), 0.55, 0.34, l - 0.06, { c: f > 0.6 ? '#8fb3a4' : '#a9c4b4', b: 0.06, rz: (f - 0.5) * 0.18, ry: (f - 0.6) * 0.1, grime: 0.3 });
-      if (n % 3 === 0) k.ball('sand', s * (HALF + 0.25 + f * 0.7), -0.1, -d, 1.1 + f, 0.22 + f * 0.13, 2.2, { c: '#d9d2ae', n: 12 });
+      if (n % 3 === 0) k.ball('sand', s * (HALF + 0.25 + f * 0.7), -0.1, -d, 1.1 + f, 0.22 + f * 0.13, 2.2, { c: '#d9d2ae', n: 10 });
     }
   },
   future(k, s, from, to, seg) {
@@ -80,15 +81,15 @@ function coral(k, r, x, y, z, size = 1) {
       const a = r() * TAU;
       const l = (0.6 + r() * 0.7) * size;
       const e = [x + Math.cos(a) * l * 0.55, y + l * 0.8, z + Math.sin(a) * l * 0.55];
-      k.tube('rubber', [[x, y, z], [x + Math.cos(a) * l * 0.34, y + l * 0.35, z + Math.sin(a) * l * 0.34], e], 0.055 * size, { c, n: 6, steps: 6 });
-      for (const b of [-0.7, 0.8]) k.tube('rubber', [[x + Math.cos(a) * l * 0.36, y + l * 0.4, z + Math.sin(a) * l * 0.36], [x + Math.cos(a + b) * l * 0.68, y + l * (0.72 + r() * 0.3), z + Math.sin(a + b) * l * 0.68]], 0.04 * size, { c, n: 5, steps: 3 });
-      k.ball('rubber', ...e, 0.075 * size, 0.075 * size, 0.075 * size, { c: '#fff0dc', n: 6 });
+      k.tube('coral', [[x, y, z], [x + Math.cos(a) * l * 0.34, y + l * 0.35, z + Math.sin(a) * l * 0.34], e], 0.055 * size, { c, n: 5, steps: 4 });
+      for (const b of [-0.7, 0.8]) k.tube('coral', [[x + Math.cos(a) * l * 0.36, y + l * 0.4, z + Math.sin(a) * l * 0.36], [x + Math.cos(a + b) * l * 0.68, y + l * (0.72 + r() * 0.3), z + Math.sin(a + b) * l * 0.68]], 0.04 * size, { c, n: 4, steps: 2 });
+      k.ball('coral', ...e, 0.075 * size, 0.075 * size, 0.075 * size, { c: '#fff0dc', n: 5 });
     }
   } else if (kind < 0.7) {
-    for (let q = 0; q < 5; q += 1) { const h = (0.5 + r() * 0.9) * size; const u = x + (r() - 0.5) * 0.7 * size; const v = z + (r() - 0.5) * 0.7 * size; k.cyl('rubber', u, y + h / 2, v, 0.09 * size, h, { top: 0.15 * size, c, n: 10 }); k.cyl('rubber', u, y + h + 0.005, v, 0.1 * size, 0.012, { c: '#2a1220', n: 10 }); }
+    for (let q = 0; q < 5; q += 1) { const h = (0.5 + r() * 0.9) * size; const u = x + (r() - 0.5) * 0.7 * size; const v = z + (r() - 0.5) * 0.7 * size; k.cyl('coral', u, y + h / 2, v, 0.09 * size, h, { top: 0.15 * size, c, n: 8 }); k.cyl('coral', u, y + h + 0.005, v, 0.1 * size, 0.012, { c: '#2a1220', n: 8 }); }
   } else {
-    k.shape('rock', rock(Math.floor(r() * 5)), x, y + 0.2 * size, z, { s: [0.75 * size, 0.55 * size, 0.7 * size], uv: [6, 3], c });
-    for (let q = 0; q < 4; q += 1) k.ball('rubber', x + (r() - 0.5) * 1.3 * size, y + 0.1, z + (r() - 0.5) * 1.3 * size, 0.2 * size, 0.16 * size, 0.2 * size, { c: CORAL[Math.floor(r() * CORAL.length)], n: 9 });
+    k.shape('rock', rock(Math.floor(r() * 5), true), x, y + 0.2 * size, z, { s: [0.75 * size, 0.55 * size, 0.7 * size], uv: [6, 3], c });
+    for (let q = 0; q < 4; q += 1) k.ball('coral', x + (r() - 0.5) * 1.3 * size, y + 0.1, z + (r() - 0.5) * 1.3 * size, 0.2 * size, 0.16 * size, 0.2 * size, { c: CORAL[Math.floor(r() * CORAL.length)], n: 7 });
   }
 }
 function kelp(k, r, x, z, h) {
@@ -202,7 +203,7 @@ export const SCENES = {
       } else d += 8;
     }
     // Close to the road: coral gardens, rocks, a forest of weed further back
-    for (let d = from + 1; d < to; d += 2.5 + r() * 2) {
+    for (let d = from + 1; d < to; d += 3.3 + r() * 2.4) {
       yield;
       const x = s * (HALF + 1.5 + r() * 2.2);
       if (r() < 0.7) coral(k, r, x, -0.05, -d, 0.8 + r() * 0.7); else stone(k, r, x + s * 0.5, 0, -d, 0.4 + r() * 0.7, { c: '#8fb0a0' });
@@ -281,14 +282,14 @@ export const BARS = {
     B(k) {
       k.shape('rock', rock(2), 0, 0.92, 0, { s: [1.02, 1.05, 0.95], ry: 0.7, uv: [4, 2], c: '#8a7f78' });
       for (const [x, y, z, l, a] of [[-0.3, 1.25, 0.86, 0.7, 0.7], [0.34, 0.85, 0.94, 0.8, -0.5], [0, 0.6, 0.98, 0.6, 0.2], [-0.45, 0.72, 0.9, 0.5, -1.1], [0.2, 1.5, 0.7, 0.5, 1]]) k.box('glow', x, y, z, l, 0.045, 0.1, { rz: a, c: '#ff5a10', glow: 8, b: 0 });
-      for (let q = 0; q < 9; q += 1) { const a = (q / 9) * TAU; k.shape('rock', rock(q), Math.cos(a) * 1.05, 0.08, Math.sin(a) * 1.05, { s: [0.2, 0.14, 0.18], ry: a, c: '#6f6660' }); }
+      for (let q = 0; q < 9; q += 1) { const a = (q / 9) * TAU; k.shape('rock', rock(q, true), Math.cos(a) * 1.05, 0.08, Math.sin(a) * 1.05, { s: [0.2, 0.14, 0.18], ry: a, c: '#6f6660' }); }
     },
   },
   sea: {
     // A reef across the street, with urchins on it
     L(k, w) {
       const r = (() => { let a = 5; return () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; })();
-      each(w, 1.1, (x, l, q) => { k.shape('rock', rock(q), x, 0.1, 0, { s: [0.72, 0.42, 0.55], ry: q * 2, uv: [3, 2], c: '#9ab8a8' }); if (q % 2) coral(k, r, x, 0.28, 0.1, 0.5); else { k.ball('rubber', x, 0.52, 0.1, 0.13, 0.13, 0.13, { c: '#1d1230', n: 10 }); for (let e = 0; e < 22; e += 1) { const a = e * 2.4; const f = 1 - (2 * (e + 0.5)) / 30; const u = Math.sqrt(Math.max(0, 1 - f * f)); k.tube('rubber', [[x, 0.52, 0.1], [x + Math.cos(a) * u * 0.33, 0.52 + f * 0.33, 0.1 + Math.sin(a) * u * 0.33]], 0.012, { c: '#3b1f63', n: 4, steps: 1 }); } } });
+      each(w, 1.1, (x, l, q) => { k.shape('rock', rock(q, true), x, 0.1, 0, { s: [0.72, 0.42, 0.55], ry: q * 2, uv: [3, 2], c: '#9ab8a8' }); if (q % 2) coral(k, r, x, 0.28, 0.1, 0.5); else { k.ball('rubber', x, 0.52, 0.1, 0.13, 0.13, 0.13, { c: '#1d1230', n: 10 }); for (let e = 0; e < 22; e += 1) { const a = e * 2.4; const f = 1 - (2 * (e + 0.5)) / 30; const u = Math.sqrt(Math.max(0, 1 - f * f)); k.tube('rubber', [[x, 0.52, 0.1], [x + Math.cos(a) * u * 0.33, 0.52 + f * 0.33, 0.1 + Math.sin(a) * u * 0.33]], 0.012, { c: '#3b1f63', n: 4, steps: 1 }); } } });
     },
     // Jellyfish hanging from a net
     H(k, w) {
@@ -387,10 +388,18 @@ export class Life {
     if (id === 'sea') {
       const fish = (c, c2, tall) => {
         const k = new Kit();
-        k.ball('gloss', 0, 0, 0, 0.055, 0.12 * tall, 0.26, { c, n: 14 });
-        k.ball('gloss', 0, 0.01, 0.06, 0.057, 0.09 * tall, 0.06, { c: c2, n: 10 });
+        // A body that narrows towards the tail, with bands
+        const b = new THREE.SphereGeometry(1, 10, 12);
+        b.rotateX(PI / 2);
+        const q = b.attributes.position;
+        for (let i = 0; i < q.count; i += 1) { const z = q.getZ(i); const f = z > 0 ? 1 : 1 - Math.abs(z) ** 1.6 * 0.72; q.setXYZ(i, q.getX(i) * 0.058 * f, q.getY(i) * 0.125 * tall * f, z * 0.27); }
+        b.computeVertexNormals();
+        k.shape('gloss', b, 0, 0, 0, { c });
+        const a = k.part('gloss');
+        const [x1, y1, z1] = new THREE.Color(c2).toArray();
+        for (let i = 0; i < a.p.length / 3; i += 1) { const z = a.p[i * 3 + 2]; if ((z > 0.07 && z < 0.13) || (z > -0.1 && z < -0.03)) { a.c[i * 3] = x1; a.c[i * 3 + 1] = y1; a.c[i * 3 + 2] = z1; } }
         const t = new THREE.BufferGeometry();
-        t.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.2, 0, 0.14, -0.42, 0, 0, -0.35, 0, 0, -0.2, 0, 0, -0.35, 0, -0.14, -0.42, 0, 0.08 * tall, 0.1, 0, 0.2 * tall, -0.08, 0, 0.06 * tall, -0.18], 3));
+        t.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.22, 0, 0.17, -0.46, 0, 0, -0.37, 0, 0, -0.22, 0, 0, -0.37, 0, -0.17, -0.46, 0, 0.08 * tall, 0.1, 0, 0.2 * tall, -0.08, 0, 0.06 * tall, -0.18], 3));
         t.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: 27 }, (_, i) => (i % 3 === 0 ? 1 : 0)), 3));
         k.shape('gloss', t, 0, 0, 0, { c: c2 });
         for (const s of [-1, 1]) k.ball('gloss', s * 0.043, 0.03, 0.17, 0.016, 0.02, 0.02, { c: '#0a0a0a', n: 6 });
@@ -400,7 +409,7 @@ export class Life {
       kinds.forEach(([a, b, t], n) => {
         const per = Math.round([16, 16, 40][n] * this.k);
         const m = add(fish(a, b, t), wag(plain({ roughness: 0.35, side: THREE.DoubleSide }), [11, 6, 0.9]), per * 2);
-        for (let g = 0; g < 2; g += 1) out.items.push({ kind: 'school', m, from: g * per, n: per, s: n === 2 ? 1 : 1.35, off: Array.from({ length: per }, (_, i) => [Math.sin(i * 12.9) * 1.9, Math.sin(i * 78.2) * 0.9, Math.cos(i * 37.7) * 2.6, i * 1.3]), p: new THREE.Vector3(9e3, 0, 0), h: 0, v: 1.6 + n * 0.5 });
+        for (let g = 0; g < 2; g += 1) out.items.push({ kind: 'school', m, from: g * per, n: per, s: n === 2 ? 0.8 : 1, off: Array.from({ length: per }, (_, i) => [Math.sin(i * 12.9) * 1.9, Math.sin(i * 78.2) * 0.9, Math.cos(i * 37.7) * 2.6, i * 1.3]), p: new THREE.Vector3(9e3, 0, 0), h: 0, v: 1.6 + n * 0.5 });
       });
       // A whale that goes the same way for a while
       const w = new Kit();
@@ -506,9 +515,9 @@ export class Life {
         if (!it.on) continue;
         // It swims beside the road and slowly falls back
         const f = 30 - (-it.t) * 2.1;
-        const w = it.s * (15 + Math.sin(-it.t * 0.2) * 3);
+        const w = it.s * (8 + Math.sin(-it.t * 0.2) * 1.5);
         const rise = Math.min(1, -it.t / 4);
-        p3.set(x + fx * f + rx * w, 5.5 + rise * 2.5 + Math.sin(t * 0.4), z + fz * f + rz * w);
+        p3.set(x + fx * f + rx * w, 7.5 + rise * 2.6 + Math.sin(t * 0.4), z + fz * f + rz * w);
         put(it.m, 0, p3, yaw + PI + it.s * 0.16, -0.06 + Math.sin(t * 0.4) * 0.04, s3.setScalar(1));
         it.m.instanceMatrix.needsUpdate = true;
       } else if (it.kind === 'shoot') {
@@ -576,6 +585,6 @@ export class Life {
   }
 
   // Everything that will be needed is made before the door opens, one set at a time.
-  ready(id) { if (PLACES[id]) this.make(id); }
+  ready(id) { return PLACES[id] ? this.make(id) : null; }
 }
 export { LANE };

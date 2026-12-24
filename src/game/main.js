@@ -166,6 +166,16 @@ function pop(text, cls = '') {
 
 function flash() { const f = $('#flash'); f.classList.remove('on'); f.getBoundingClientRect(); f.classList.add('on'); }
 
+// Medals and ranks may come several at a time: one after the other.
+const gifts = [];
+function gift(html) {
+  if (html) gifts.push(html);
+  if (gift.busy || !gifts.length) return;
+  gift.busy = true;
+  toast(gifts.shift(), 'ch gift', 2600);
+  setTimeout(() => { gift.busy = false; gift(); }, 2650);
+}
+
 function announce(ci) {
   const c = chapterOf(ci);
   toast(`${c.years}<b>${c.title}</b>${c.role}`, 'ch', 2800);
@@ -231,6 +241,14 @@ let jets = 0;
 let daily = '';
 let stage = 0; // the one chosen on the start screen
 
+// Has the graphics chip prepare a thing before it is first seen, so that nothing stalls at the door.
+function early(o) {
+  const was = gl.getRenderTarget();
+  gl.setRenderTarget(lens ? lens.main : null);
+  gl.compileAsync(o, camera, scene).catch(() => {});
+  gl.setRenderTarget(was);
+}
+
 function emit(what, x) {
   if (what === 'segment') {
     const g = world.add(x);
@@ -239,8 +257,8 @@ function emit(what, x) {
     // What the next chapter needs is fetched and made ready while this one is still running.
     if (x.gate) {
       ready.push(() => { sky.env(id); });
-      ready.push(() => { life.ready(id); });
-      runner.outfit(LOOKS[id]).catch(() => {});
+      ready.push(() => { const set = life.ready(id); if (set) set.all.forEach(early); });
+      runner.outfit(LOOKS[id]).then((look) => early(look.root)).catch(() => {});
       if (STYLE[id] || id === 'future') for (const m of rivals.values()) m.runner.outfit(LOOKS[id]).catch(() => {});
     }
     return;
@@ -321,6 +339,7 @@ function fresh(opts) {
   queued.forEach(([w, x]) => emit(w, x));
   world.work(0, 1e9);
   setPlace(run.seg, true);
+  runner.rise();
   runner.dress(LOOKS[chapterOf(run.ci).id]);
   dressRivals(chapterOf(run.ci).id);
   tape = []; killer = null; spotless = true; jets = 0; hudText = ''; powerText = '?';
@@ -583,7 +602,10 @@ function onPole(seg, d, at, dt, low) {
     $('#cam-n').textContent = `CAM ${String(eye.no).padStart(2, '0')}`;
     if (c) glitch();
   }
-  eye.look.lerp(at, Math.min(1, dt * 7));
+  // A fast runner is met a little ahead of where he is, so that he stays in the middle.
+  const v = mode === 'watch' ? rivals.get(eye.i)?.to : null;
+  if (v?.state === 'run') { const h = (seg.heading * Math.PI) / 2; at.x -= Math.sin(h) * (v.speed / 15); at.z -= Math.cos(h) * (v.speed / 15); }
+  eye.look.lerp(at, Math.min(1, dt * 15));
   camera.position.copy(eye.cam.p);
   const far = Math.max(3, camera.position.distanceTo(eye.look));
   const want = Math.min(62, Math.max(17, (Math.atan(2.7 / far) * 360) / Math.PI * (W < H ? 1.5 : 1)));
@@ -877,8 +899,8 @@ function tick(dt) {
     const at = mode === 'watch' ? v2.copy(rivals.get(eye.i).at).setY(rivals.get(eye.i).y + 1) : v2.set(px, Math.max(0.4, y + 0.9), pz);
     const z = tape[tape.length - 1];
     onPole(now.seg, now.d, at, dt, mode === 'over' && (z.state === 'wall' ? { d: Math.max(2, z.d - 9), x: z.x > 0 ? -1 : 1, y: 4.2 } : { d: z.d + 7.5, x: z.x > 0 ? -1 : 1, y: 3.4 }));
-    if (mode === 'over') camera.setViewOffset(W, H, W > H * 1.2 ? -W * 0.17 : 0, W > H * 1.2 ? 0 : H * 0.27, W, H); else if (camera.view) camera.clearViewOffset();
-  } else if (k < 1) camera.setViewOffset(W, H, W * 0.21 * (1 - k) * (1 - tall), -H * (0.13 + 0.08 * Math.min(1, Math.max(0, (820 - H) / 250))) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
+    if (mode === 'over') camera.setViewOffset(W, H, W > H * 1.2 ? -W * 0.17 : 0, W > H * 1.2 ? 0 : H * 0.27, W, H); else if (W < H) camera.setViewOffset(W, H, 0, H * 0.1, W, H); else if (camera.view) camera.clearViewOffset();
+  } else if (k < 1) camera.setViewOffset(W, H, W * 0.21 * (1 - k) * (1 - tall), -H * (0.13 + (document.body.dataset.tab === 'solo' ? 0.13 : 0) + 0.08 * Math.min(1, Math.max(0, (820 - H) / 250))) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
   camera.updateProjectionMatrix();
   life.step(dt * (mode === 'paused' ? 0 : 1), px, pz, yaw, clock);
   world.follow(px, pz, clock);
@@ -1168,7 +1190,7 @@ async function boot() {
   monster = new Monster();
   crowd = new Crowd(scene, [0, 3, 5][level]);
   life = new Life(scene, level);
-  player = new Player(saved, save, { toast: (html) => toast(html, 'ch gift', 3200), sound: () => sound.play('medal'), hat: (h) => runner.hat(h) });
+  player = new Player(saved, save, { toast: gift, sound: () => sound.play('medal'), hat: (h) => runner.hat(h) });
   runner.hat(saved.hat);
   const c = new Kit();
   c.cyl('chrome', 0, 0, 0, 0.22, 0.05, { rx: Math.PI / 2, c: '#ffb52e', n: 24 });

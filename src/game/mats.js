@@ -27,6 +27,7 @@ const DEFS = {
   gloss: { r: 0.16, m: 0 },
   chrome: { r: 0.14, m: 1 },
   rubber: { r: 0.42, m: 0 },
+  coral: { r: 0.5, m: 0 },
   glass: { r: 0.04, m: 0.9 },
   sign: { r: 0.45, m: 0, glow: 0.22 },
   floor: { t: 'tiles', see: 0.8 },
