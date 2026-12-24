@@ -1190,11 +1190,13 @@ function resume() {
 // Some browsers stop drawing a page without telling it that it is hidden, so the pictures themselves are watched.
 let away = 0;
 let behind = 0;
+let unseen = -9999;
 let framed = 0;
 const asleep = () => document.hidden || (!api.still && performance.now() - framed > 700);
 // In such a page movements of the design stand still in their first moment, half see-through. There they are left out.
 every(100, () => {
-  document.body.classList.toggle('idle', !document.hidden && !api.still && asleep());
+  if (asleep() && !api.still) unseen = performance.now();
+  document.body.classList.toggle('idle', performance.now() - unseen < 3500);
   if (!run || !asleep() || (race ? !(mode === 'run' || mode === 'watch' || mode === 'raced') : document.hidden || mode === 'paused' || mode === 'win' || !last)) { behind = 0; return; }
   const now = performance.now();
   let left = behind ? Math.min(2.5, (now - behind) / 1000) : 0.1;
