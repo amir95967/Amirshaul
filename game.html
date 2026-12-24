@@ -31,6 +31,7 @@
       <div class="ai" id="ai" hidden><span>מצב AI: הכול רץ לבד</span><i></i></div>
     </div>
 
+    <p id="net" role="status" hidden>החיבור לחברים נפל. מתחברים מחדש...</p>
     <div id="flash" aria-hidden="true"></div>
     <div id="count" aria-live="assertive" hidden></div>
     <div id="toast" aria-live="polite"></div>
@@ -42,6 +43,7 @@
     <div id="cam" hidden>
       <p class="rec"><i></i><b id="cam-n">CAM 01</b><bdi id="cam-t"></bdi></p>
       <div class="who" id="cam-who">
+        <p id="cam-me"></p>
         <p><span id="cam-name"></span><small id="cam-at"></small></p>
         <div class="acts"><button id="cam-prev" class="line" type="button">הקודם</button><button id="cam-next" class="line" type="button">הבא</button><button id="cam-home" class="line" type="button">בית</button></div>
         <div class="says" role="group" aria-label="תגובה מהירה"></div>
@@ -75,6 +77,7 @@
 
     <section id="paused" class="card" role="dialog" aria-modal="true" aria-labelledby="p-t" hidden>
       <h2 id="p-t">הפסקה</h2>
+      <p id="p-race" hidden>המרוץ ממשיך בינתיים, גם שלכם.</p>
       <div class="acts"><button id="resume" class="big" type="button">ממשיכים</button><button class="line restart" type="button">מההתחלה</button><button class="line to-home" type="button">בית</button></div>
     </section>
 
@@ -123,8 +126,9 @@
       <div id="r-wait" hidden>
         <p class="code">קוד החדר: <bdi id="r-code"></bdi><button id="r-copy" type="button">העתקה</button></p>
         <ol id="r-people" class="rows"></ol>
+        <fieldset id="r-stage" hidden><legend>מאיפה מתחילים?</legend><label><input type="radio" name="from" value="0" /><span>החיים</span></label><label><input type="radio" name="from" value="1" /><span>חלל</span></label><label><input type="radio" name="from" value="2" /><span>ים</span></label><label><input type="radio" name="from" value="3" /><span>עתיד</span></label></fieldset>
         <p id="r-hint"></p>
-        <div class="acts"><button id="r-share" class="big" type="button">שליחת קישור לחברים</button><button id="r-start" class="line" type="button" disabled>מתחילים</button><button class="line shut" type="button">בית</button></div>
+        <div class="acts"><button id="r-start" class="line" type="button" disabled>מתחילים</button><button id="r-share" class="big" type="button">שליחת קישור לחברים</button><button class="line shut" type="button">בית</button></div>
       </div>
       <div id="r-table" hidden>
         <ol id="r-rows" class="rows"></ol>

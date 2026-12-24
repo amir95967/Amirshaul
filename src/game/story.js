@@ -66,4 +66,4 @@ export function seedOf(day) { let h = 2166136261; for (const c of `life-race ${d
 
 export const TOTAL_SKILLS = CHAPTERS.reduce((n, c) => n + c.skills.length, 0);
 // Goes up whenever the rules change, so that a page opened long ago does not send runs of another game.
-export const RULES = 3;
+export const RULES = 4;

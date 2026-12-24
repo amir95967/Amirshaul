@@ -1,8 +1,13 @@
 // Carries notes between the players of a room. Every note goes out on more than one road at once
-// and is counted once, so a road that is closed on somebody's network is not noticed.
-const OWN = (import.meta.env.DEV && new URLSearchParams(location.search).get('relay')) || `${location.origin.replace(/^http/, 'ws')}/api/room`;
-const SPARE = (import.meta.env.DEV && new URLSearchParams(location.search).get('spare')?.split(',')) || (import.meta.env.DEV ? [] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt']);
+// and is counted once, so a road that is closed on somebody's network is not noticed. Whoever hears a
+// friend on one road only passes the note on to the others: as long as somebody hears both, everybody does.
+import { every } from './ticker.js';
 
+const OWN = (import.meta.env.DEV && new URLSearchParams(location.search).get('relay')) || `${location.origin.replace(/^http/, 'ws')}/api/room`;
+const SPARE = (import.meta.env.DEV && new URLSearchParams(location.search).get('spare')?.split(',')) || (import.meta.env.DEV ? [] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt']);
+
+const APART = 2500; // a friend not heard on a road for this long needs others to pass his notes on
+const DEAD = 13000; // a line without any answer for this long is dialled again
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -12,7 +17,7 @@ const from64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 // One line that keeps coming back until it is told to stop.
 class Line {
   constructor(url, protocol, hear, state) {
-    Object.assign(this, { url, protocol, hear, state, up: false, off: false, wait: 400 });
+    Object.assign(this, { url, protocol, hear, state, up: false, off: false, wait: 400, from: new Map(), last: 0 });
     this.dial();
   }
 
@@ -25,7 +30,7 @@ class Line {
     ws.binaryType = 'arraybuffer';
     const slow = setTimeout(() => ws.close(), 9000);
     ws.onopen = () => { clearTimeout(slow); this.opened(); };
-    ws.onmessage = (e) => this.heard(e.data);
+    ws.onmessage = (e) => { this.last = Date.now(); this.heard(e.data); };
     ws.onclose = () => { clearTimeout(slow); if (this.ws !== ws) return; this.set(false); this.closed?.(); this.later(); };
   }
 
@@ -36,9 +41,14 @@ class Line {
 
   set(v) { if (this.up !== v) { this.up = v; if (v) this.wait = 400; this.state(); } }
 
-  opened() { this.set(true); }
+  opened() { this.last = Date.now(); this.set(true); }
 
-  heard(data) { if (typeof data === 'string') this.hear(data); }
+  heard(data) { if (typeof data === 'string' && data !== 'pong') this.hear(data, this); }
+
+  // Asks for a sign of life. A line may look open long after it is dead.
+  check() { if (!this.up) return; if (Date.now() - this.last > DEAD) { this.wake(); return; } this.knock(); }
+
+  knock() { if (this.ws?.readyState === 1) this.ws.send('ping'); }
 
   send(text) { if (this.up && this.ws.readyState === 1) this.ws.send(text); }
 
@@ -51,9 +61,9 @@ const packet = (type, body) => { const len = []; let n = body.length; do { len.p
 class SpareLine extends Line {
   constructor(url, topic, hear, state) { super(url, 'mqtt', hear, state); this.topic = topic; }
 
-  opened() { this.left = new Uint8Array(0); this.ws.send(packet(0x10, [...str('MQTT'), 4, 2, 0, 60, ...str(`as${hex(crypto.getRandomValues(new Uint8Array(8)))}`)])); this.ping = setInterval(() => { if (this.ws?.readyState === 1) this.ws.send(new Uint8Array([0xc0, 0])); }, 25000); }
+  opened() { this.last = Date.now(); this.left = new Uint8Array(0); this.ws.send(packet(0x10, [...str('MQTT'), 4, 2, 0, 60, ...str(`as${hex(crypto.getRandomValues(new Uint8Array(8)))}`)])); }
 
-  closed() { clearInterval(this.ping); }
+  knock() { if (this.ws?.readyState === 1) this.ws.send(new Uint8Array([0xc0, 0])); }
 
   // Packets may come in pieces or several together, so they are put in line first.
   heard(data) {
@@ -72,7 +82,7 @@ class SpareLine extends Line {
       const type = b[i] >> 4;
       if (type === 2) { if (b[q + 1] === 0) this.ws.send(packet(0x82, [0, 1, ...str(this.topic), 0])); else this.ws.close(); }
       if (type === 9) this.set(true);
-      if (type === 3) { const t = (b[q] << 8) | b[q + 1]; this.hear(dec.decode(b.subarray(q + 2 + t, q + n))); }
+      if (type === 3) { const t = (b[q] << 8) | b[q + 1]; this.hear(dec.decode(b.subarray(q + 2 + t, q + n)), this); }
       i = q + n;
     }
     this.left = b.slice(i);
@@ -93,10 +103,11 @@ export class Bus {
     this.farewell = await this.seal('b', {}); // ready beforehand: a closing page has no time to prepare it
     const place = hex(await crypto.subtle.digest('SHA-256', enc.encode(`life-race room ${this.code}`))).slice(0, 32);
     if (this.off) return;
-    const hear = (t) => this.take(t);
+    const hear = (t, line) => this.take(t, line);
     const state = () => this.state(this.lines.some((l) => l.up));
     this.lines.push(new Line(`${OWN}?r=${place}`, '', hear, state));
     for (const u of SPARE) this.lines.push(new SpareLine(u, `amirshaul-life-race/${place}`, hear, state));
+    this.watch = every(4000, () => { for (const l of this.lines) l.check(); });
   }
 
   async seal(kind, note) {
@@ -113,7 +124,13 @@ export class Bus {
 
   shout(text) { for (const l of this.lines) l.send(text); }
 
-  async take(text) {
+  // The same note goes on to every road on which its sender has not been heard lately.
+  pass(text, from, line) {
+    const now = Date.now();
+    for (const l of this.lines) if (l !== line && l.up && now - (l.from.get(from) || 0) > APART) l.send(text);
+  }
+
+  async take(text, line) {
     let age = 0;
     if (/^k\d{3}h/.test(text)) { age = Number(text.slice(1, 4)); text = text.slice(4); }
     if (typeof text !== 'string' || text.length > 2048 || !/^[hmb][a-f0-9]{8}/.test(text)) return;
@@ -125,7 +142,8 @@ export class Bus {
       note = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, this.key, b.subarray(12))));
     } catch { return; }
     if (!Number.isInteger(note?.q)) return;
-    if (text[0] === 'b') { this.hear('b', from, note, 0); return; }
+    if (line && !age) { if (line.from.size > 60) line.from.clear(); line.from.set(from, Date.now()); }
+    if (text[0] === 'b') { if (this.bye?.[0] !== from || Date.now() - this.bye[1] > 9000) { this.bye = [from, Date.now()]; if (line) this.pass(text, from, line); } this.hear('b', from, note, 0); return; }
     // The same note arrives by every road. Count it once.
     let s = this.seen.get(from);
     if (!s) { if (this.seen.size > 40) return; s = { top: 0, last: new Set() }; this.seen.set(from, s); }
@@ -133,10 +151,11 @@ export class Bus {
     s.last.add(note.q);
     s.top = Math.max(s.top, note.q);
     if (s.last.size > 400) s.last = new Set([...s.last].slice(-200));
+    if (line && !age) this.pass(text, from, line);
     this.hear(text[0], from, note, age);
   }
 
   wake() { for (const l of this.lines) l.wake(); }
 
-  close() { this.off = true; for (const l of this.lines) l.stop(); }
+  close() { this.off = true; this.watch?.(); for (const l of this.lines) l.stop(); }
 }

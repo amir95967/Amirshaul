@@ -553,11 +553,17 @@ function board(key, lines, o, { lit = 0.35, clear = false } = {}) {
 function sign(w) {
   const h = 160;
   const t = new THREE.Mesh(plane, board(`w${w.text.join()}${w.fg}`, w.text, { w: Math.round((h * w.w) / w.h), h, bg: '#0b0c12', fg: w.fg, sizes: w.text.map(() => 112 / w.text.length), radius: 26, border: 8, edge: w.edge }, { lit: 2.1, clear: true }));
-  t.material.side = THREE.DoubleSide;
-  t.position.set(w.x, w.y, w.z);
-  t.rotation.y = w.ry;
+  // The same words on the back, so that they read right from there as well.
+  const g = new THREE.Group();
+  const b = new THREE.Mesh(plane, t.material);
+  b.rotation.y = PI;
+  b.position.z = -0.02;
   t.scale.set(w.w, w.h, 1);
-  return t;
+  b.scale.set(w.w, w.h, 1);
+  g.add(t, b);
+  g.position.set(w.x, w.y, w.z);
+  g.rotation.y = w.ry;
+  return g;
 }
 
 export class World {

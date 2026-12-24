@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 export const FILES = '/race/1/';
 // How many metres one picture covers.
-export const METRES = { asphalt: 4.5, pavers: 3, concrete: 4, sand: 7, dirt: 7.2, shikun: 9, stone: 9, tower: 12, rack: 2.4, tiles: 2.4, floor: 2.4, canvas: 2.5, paint: 2.2, metal: 2.2, wood: 1.5, brick: 1.7, grass: 3.5, bark: 1, hull: 4, rock: 1, neon: 12, wet: 4.5 };
+export const METRES = { asphalt: 4.5, pavers: 3, concrete: 4, sand: 7, dirt: 7.2, shikun: 9, stone: 9, tower: 12, rack: 2.4, tiles: 2.4, floor: 2.4, canvas: 2.5, paint: 2.2, metal: 2.2, wood: 1.5, brick: 1.7, grass: 3.5, bark: 1, hull: 4, rock: 1, neon: 12, wet: 4.5, lane: 1.05, oak: 0.6, court: 1.7, felt: 0.4, turf: 0.7, pitch: 3, snow: 9, strata: 15 };
 
 // t map set, r roughness, m metal, n how deep the relief is, e lit parts
 const DEFS = {
@@ -34,6 +34,15 @@ const DEFS = {
   hull: { t: 'hull' },
   rock: { t: 'rock', n: 1.3 },
   neon: { t: 'neon', e: 1 },
+  lane: { t: 'lane', m: 0, k: 1 },
+  oak: { t: 'oak', m: 0, k: 1 },
+  court: { t: 'court', m: 0, k: 1 },
+  felt: { t: 'felt', n: 0.5, m: 0, k: 1 },
+  turf: { t: 'turf', m: 0, k: 1 },
+  pitch: { t: 'pitch', m: 0, k: 1 },
+  snow: { t: 'snow', m: 0, k: 1 },
+  strata: { t: 'strata', m: 0, k: 1 },
+  crowd: { pic: 'crowd_c', r: 1 },
   // A street after rain: the city shows through it
   wet: { t: 'asphalt', see: 0.9, r: 0.42, n: 0.8 },
   leaf: { pic: 'leaves_c', cut: 0.42, side: THREE.DoubleSide, r: 0.72 },
@@ -181,7 +190,7 @@ export function mat(name) {
       if (!d.k) o.metalnessMap = orm;
       if (d.e) { o.emissiveMap = picture(`${d.t}_e`, 'e'); o.emissive = new THREE.Color(1, 1, 1); o.emissiveIntensity = 0; }
     }
-    if (d.pic) { o.map = picture(d.pic, 'c'); o.alphaTest = d.cut; }
+    if (d.pic) { o.map = picture(d.pic, 'c'); if (d.cut) o.alphaTest = d.cut; }
     if (d.self) { o.emissiveMap = o.map; o.emissive = new THREE.Color(1, 1, 1); o.emissiveIntensity = d.self; }
     if (d.see) { o.transparent = true; o.opacity = d.see; o.envMapIntensity = 0.7; }
     m = breathe(new THREE.MeshStandardMaterial(o), { sway: d.cut > 0 && name !== 'palm' || name === 'palm' });
