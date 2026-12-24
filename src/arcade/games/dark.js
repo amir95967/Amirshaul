@@ -393,25 +393,33 @@ export default class Dark {
     shell.post({ t: 'grab', i: me.i, k: this.hunters.indexOf(h) });
   }
 
+  // One try less, from the door. False when none is left.
+  again() {
+    const { me, shell } = this;
+    this.lives -= 1;
+    if (this.lives <= 0) { this.finish(false); return false; }
+    [me.x, me.z] = this.M.mid(this.M.w + 1); me.pitch = 0; me.safe = 3; this.stamina = 1; if (this.o.weak) this.power = Math.max(this.power, 0.5); me.lit = true;
+    shell.toast(`התעוררתם בכניסה<b>${this.lives === 1 ? 'ניסיון אחרון' : `נשארו ${this.lives} ניסיונות`}</b>`, 'ch', 2300);
+    return true;
+  }
+
   rules(dt) {
     const { me, shell, set } = this;
+    // Whoever is left without friends goes on like one who came alone.
+    this.alone = set.solo || this.people.every((p) => p.me || shell.gone(p.i));
+    if (this.alone && me.down) { me.down = false; this.wasDown = false; shell.hint(''); if (!this.again()) return; }
     if (this.scare > 0) {
       this.scare -= dt;
       if (this.scare <= 0) {
         shell.flash();
         this.by?.leave();
-        if (set.solo) {
-          this.lives -= 1;
-          if (this.lives <= 0) { this.finish(false); return; }
-          [me.x, me.z] = this.M.mid(this.M.w + 1); me.pitch = 0; me.safe = 3; this.stamina = 1; if (this.o.weak) this.power = Math.max(this.power, 0.5); me.lit = true;
-          shell.toast(`התעוררתם בכניסה<b>${this.lives === 1 ? 'ניסיון אחרון' : `נשארו ${this.lives} ניסיונות`}</b>`, 'ch', 2300);
-        } else { me.down = true; me.wait = REST; }
+        if (this.alone) { if (!this.again()) return; } else { me.down = true; me.wait = REST; }
       }
     }
     if (me.down) { me.wait -= dt; shell.hint(`הכבלים עטפו אתכם. חבר יכול לשחרר, או לחכות ${Math.ceil(Math.max(0, me.wait))} שניות`); if (me.wait <= 0) { me.down = false; me.safe = 3; shell.hint(''); shell.post({ t: 'free', i: me.i }); } this.wasDown = true; } else if (this.wasDown) { this.wasDown = false; me.safe = 3; shell.hint(''); }
     // Out through the door
     if (!this.left) { this.opened = Math.min(1, this.opened + dt * 0.7); if (!me.down && !me.out && Math.hypot(this.out.x - me.x, this.out.z - me.z) < 1.25) { me.out = true; shell.post({ t: 'out', i: me.i }); this.finish(true); return; } }
-    if (!set.solo && this.people.every((p) => p.down || p.out || (!p.me && shell.gone(p.i))) && !this.people.some((p) => p.out)) this.finish(false);
+    if (!this.alone && this.people.every((p) => p.down || p.out || (!p.me && shell.gone(p.i))) && !this.people.some((p) => p.out)) this.finish(false);
     if (Math.floor(this.time * 4) !== this.drew) { this.drew = Math.floor(this.time * 4); this.drawMap(); }
   }
 
@@ -636,7 +644,7 @@ export default class Dark {
     const n = this.servers.length;
     let d = 1e9;
     if (this.left) { for (const s of this.servers) if (!s.fixed) d = Math.min(d, Math.hypot(s.x - me.x, s.z - me.z)); } else d = Math.hypot(this.out.x - me.x, this.out.z - me.z);
-    const more = [this.o.weak ? `סוללה ${Math.round(this.power * 100)}%` : '', set.solo ? `ניסיונות ${this.lives}` : ''].filter(Boolean).join(' · ');
+    const more = [this.o.weak ? `סוללה ${Math.round(this.power * 100)}%` : '', this.alone ? `ניסיונות ${this.lives}` : ''].filter(Boolean).join(' · ');
     shell.hud({ score: `${n - this.left}/${n}`, sub: this.tired ? 'בלי אוויר' : 'שרתים', goal: `${this.left ? 'השרת הקרוב' : '<b>היציאה</b>'}: <b>${metres(d)}</b>${more ? ` · ${more}` : ''}` });
     if (!set.solo) shell.board(this.people.map((p) => [p.i, p.out ? 'בחוץ' : p.down ? 'תפוס' : p.fixes]));
   }
