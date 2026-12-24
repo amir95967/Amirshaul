@@ -7,15 +7,17 @@ import { wall } from './src/arcade/wall.js'
 
 // Every game has a page of its own, so that a link sent to a friend shows its name and picture.
 const page = (html, g) => html.replaceAll('%ID%', g.id).replaceAll('%TITLE%', g.title).replaceAll('%LINE%', g.line)
+let dir = 'dist'
 const pages = {
   name: 'game-pages',
   transformIndexHtml: { order: 'pre', handler: (html, ctx) => { if (html.includes('%WALL%')) return html.replace('%WALL%', wall()); const g = NEW.find((x) => ctx.originalUrl?.split('?')[0].replace(/\/$/, '') === `/games/${x.id}`); return g ? page(html, g) : html } },
+  configResolved(c) { dir = c.build.outDir },
   closeBundle() {
     let html
-    try { html = readFileSync('dist/play.html', 'utf8') } catch { return }
-    mkdirSync('dist/games', { recursive: true })
-    for (const g of NEW) writeFileSync(`dist/games/${g.id}.html`, page(html, g))
-    rmSync('dist/play.html')
+    try { html = readFileSync(`${dir}/play.html`, 'utf8') } catch { return }
+    mkdirSync(`${dir}/games`, { recursive: true })
+    for (const g of NEW) writeFileSync(`${dir}/games/${g.id}.html`, page(html, g))
+    rmSync(`${dir}/play.html`)
   },
 }
 

@@ -113,7 +113,7 @@ export class Meeting {
       if (!Array.isArray(note.s) || note.s.length > 60 || !note.s.every(Number.isFinite) || note.q < (p?.q || 0)) return;
       if (p) p.q = note.q;
       // Counted out too early: he is still playing.
-      if (race.done && race.ends[from] === undefined && performance.now() - race.over < 60000) { race.done = false; this.on.news(`${race.names[i]} חזר למשחק`); this.on.change(); }
+      if (race.done && race.ends[from] === undefined && performance.now() - race.over < 60000 && !(race.first && performance.now() - race.first > this.cap * 1000)) { race.done = false; this.on.news(`${race.names[i]} חזר למשחק`); this.on.change(); }
       race.at[i] = note.s;
       this.moved(i, note, from);
     } else if (note.t === 'end' && i >= 0) this.took(from, note.e);

@@ -167,6 +167,8 @@ export default class Drive {
   /* ---- a car that somebody drives ---- */
   drive(c, dt, steer, drift, brake, gas = true) {
     const { road } = this;
+    // Pushed from the front or standing on a hill it may roll back a little, but never below nothing.
+    c.v = Math.max(0, c.v);
     road.at(c.s, p);
     c.steer += (steer - c.steer) * Math.min(1, dt * 9);
     const burn = c.burn > 0;
@@ -252,7 +254,7 @@ export default class Drive {
       const [back, front] = ds > 0 ? [a, b] : [b, a];
       const gap = 4.5 - Math.abs(ds);
       const dv = back.v - front.v;
-      if (!back.far) { back.s -= gap * (soft ? 1 : 0.5); if (dv > 0) back.v -= dv * 0.6 + 0.4; }
+      if (!back.far) { back.s -= gap * (soft ? 1 : 0.5); if (dv > 0) back.v = Math.max(0, back.v - dv * 0.6 - 0.4); }
       if (!front.far) { front.s += gap * (soft ? 1 : 0.5); if (dv > 0) front.v += dv * 0.42; }
     }
     if (mine && this.t - (this.bang || -9) > 0.35) { this.bang = this.t; this.shell.sound.play('smash'); this.shell.buzz(20); this.shake = 0.35; road3(this, this.me, Math.sign((a === this.me ? dx : -dx) || 1) * 1.1, 0.6, v3); this.sparks.burst(v3, 7, ['#ffd98a', '#ff9a3a'], { v: 6, up: 2, life: 0.4, size: 0.08 }); }

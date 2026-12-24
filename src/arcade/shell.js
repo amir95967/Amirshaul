@@ -447,14 +447,18 @@ class Shell {
     if (race && this.set && !this.set.solo) {
       this.step('r-table');
       this.remember();
-      if (this.mode !== 'raced') { this.show('raced'); this.sound.play(race.table[0]?.id === room.id ? 'win' : 'skill'); this.game.hush?.(); }
+      if (this.mode !== 'raced') { this.show('raced'); this.sound.play(race.table[0]?.pts && race.table.find((x) => x.id === room.id)?.pts === race.table[0].pts ? 'win' : 'skill'); this.game.hush?.(); }
       $('#room').hidden = false;
-      const best = race.total?.[0];
-      $('#r-t').textContent = race.last ? (best.id === room.id ? 'הגביע שלכם!' : `הגביע של ${best.name}`) : race.table[0]?.id === room.id ? 'ניצחתם בשלב!' : `${race.names[race.table[0]?.i ?? 0]} לקח את השלב`;
-      $('#r-rows').replaceChildren(...(race.total || []).map((t, n) => {
+      // More than one may be first.
+      const cup = race.last ? race.total || [] : race.table;
+      const first = cup.filter((x) => x.pts && x.pts === cup[0].pts);
+      const mine = first.some((x) => x.id === room.id);
+      const names = first.map((x) => race.names[x.i]).join(' ו־');
+      $('#r-t').textContent = !first.length ? 'השלב נגמר' : first.length > 1 ? (mine ? (race.last ? 'הגביע מתחלק, וגם שלכם' : 'תיקו במקום הראשון') : `תיקו: ${names}`) : mine ? (race.last ? 'הגביע שלכם!' : 'ניצחתם בשלב!') : `${race.last ? 'הגביע' : 'השלב'} של ${names}`;
+      $('#r-rows').replaceChildren(...(race.total || []).map((t) => {
         const r = race.table.find((x) => x.i === t.i);
         const li = el('li', t.id === room.id ? 'me' : '');
-        li.append(el('b', '', String(n + 1)), dot(t), el('span', 'who', t.name), el('small', '', r.in ? r.text : 'התנתק'), el('em', '', String(t.pts)), el('small', 'pts', `+${r.pts}`));
+        li.append(el('b', '', String(1 + race.total.filter((x) => x.pts > t.pts).length)), dot(t), el('span', 'who', t.name), el('small', '', r.in ? r.text : r.left ? 'התנתק' : 'לא הספיק'), el('em', '', String(t.pts)), el('small', 'pts', `+${r.pts}`));
         return li;
       }));
       const many = room.ready.length > 1;

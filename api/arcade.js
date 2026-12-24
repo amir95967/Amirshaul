@@ -66,7 +66,8 @@ export async function POST(request) {
   const best = Array.isArray(body.best) ? body.best.slice(0, g.levels.length) : [];
   const played = best.filter((v) => v > 0).length;
   const from = since(body.pass);
-  if (!played || !best.every((v) => Number.isInteger(v) && v >= 0 && v <= g.most) || best.slice(0, played).some((v) => !v)) return answer({ error: 'לא הצלחנו לאמת את התוצאה.' }, 422);
+  // A stage may be missing: with friends the cup goes on also after a stage that one did not pass.
+  if (!played || !best.every((v) => Number.isInteger(v) && v >= 0 && v <= g.most)) return answer({ error: 'לא הצלחנו לאמת את התוצאה.' }, 422);
   if (!from || Date.now() - from < played * g.least * 1000) return answer({ error: 'לא הצלחנו לאמת את התוצאה. נסו שוב אחרי השלב הבא.' }, 422);
 
   const key = createHash('sha256').update(`${String(body.id).slice(0, 64)}|${name}`).digest('hex').slice(0, 20);

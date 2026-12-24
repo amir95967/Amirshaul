@@ -213,7 +213,7 @@ export default class Pool {
     this.swing = 0;
     this.next_ = { dx, dz, v, spin };
     this.angle = Math.atan2(dx, dz);
-    this.pull = Math.max(this.pull, clamp(((v - 0.35) / 6.2) ** 0.667, 0.05, 1));
+    this.pull = Math.max(this.pull, clamp((Math.max(0, v - 0.35) / 6.2) ** 0.667, 0.05, 1));
     this.hand = false;
   }
 
@@ -345,7 +345,7 @@ export default class Pool {
           const k = this.think;
           k.t += dt;
           this.angle = k.from + turnTo(k.from, k.a) * smooth(0, k.long * 0.7, k.t);
-          this.pull = smooth(k.long * 0.7, k.long, k.t) * clamp(((k.v - 0.35) / 6.2) ** 0.667, 0.1, 1);
+          this.pull = smooth(k.long * 0.7, k.long, k.t) * clamp((Math.max(0, k.v - 0.35) / 6.2) ** 0.667, 0.1, 1);
           if (k.t > k.long) { this.think = null; this.strike(Math.sin(k.a), Math.cos(k.a), Math.min(6.5, k.v), 0); }
         } else if (!this.set.solo) {
           // The one whose turn it is has left the table.
@@ -526,7 +526,7 @@ export default class Pool {
       wait = 0;
       const s = this.t.shots()[0];
       const e = (Math.random() + Math.random() - 1) * 0.04 * (1 - skill);
-      if (s) { const a = Math.atan2(s.dx, s.dz) + e; this.angle = a; this.shoot(clamp(((Math.min(6.5, this.turn ? force(s) : 6.4) - 0.35) / 6.2) ** 0.667, 0.05, 1)); } else { this.angle = Math.random() * 6.28; this.shoot(0.6); }
+      if (s) { const a = Math.atan2(s.dx, s.dz) + e; this.angle = a; this.shoot(clamp((Math.max(0, Math.min(6.5, this.turn ? force(s) : 6.4) - 0.35) / 6.2) ** 0.667, 0.05, 1)); } else { this.angle = Math.random() * 6.28; this.shoot(0.6); }
     };
   }
 }
