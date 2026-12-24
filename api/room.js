@@ -13,6 +13,9 @@ import WebSocket, { WebSocketServer } from 'ws';
 const rooms = new Map(); // id -> { socks: Set, kept: Map(sender -> { note, at }), near: Map(sender -> at), far: Map(sender -> at), told: Set }
 const KEEP = 10 * 60 * 1000;
 const MOST = 12;
+// The host cuts a line of five minutes, and with it everybody else on this copy. So lines are closed here a little earlier, not all at once; a player's page dials again by itself.
+const LIFE = Number(process.env.ROOM_LIFE) || 255000;
+const renew = (sock) => setTimeout(() => { if (sock.readyState === 1) sock.close(4003, 'renew'); }, LIFE * (1 + Math.random() * 0.12));
 const POSTS = (process.env.ROOM_POSTS || 'wss://broker.hivemq.com:8884/mqtt,wss://broker.emqx.io:8084/mqtt').split(',').filter(Boolean);
 const TOPIC = 'amirshaul-life-race/';
 const COPY = Math.random().toString(36).slice(2, 8);
@@ -152,7 +155,8 @@ const server = http.createServer((req, res) => {
     res.write(`: ${COPY}\n\n`);
     if (!enter(sock, id)) return;
     const beat = setInterval(() => { sock.seen = Date.now(); res.write('data: pong\n\n'); }, 5000);
-    req.on('close', () => { clearInterval(beat); sock.readyState = 3; leave(sock, id); });
+    const end = renew(sock);
+    req.on('close', () => { clearInterval(beat); clearTimeout(end); sock.readyState = 3; leave(sock, id); });
     return;
   }
   if (req.method !== 'POST') { say(405); return; }
@@ -168,6 +172,7 @@ server.on('upgrade', (req, socket, head) => {
   if (!ID.test(id) || !ours(req.headers.origin, hostOf(req))) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
   wss.handleUpgrade(req, socket, head, (ws) => {
     if (!enter(ws, id)) return;
+    const end = renew(ws);
     let second = 0;
     let count = 0;
     ws.on('message', (data) => {
@@ -181,7 +186,7 @@ server.on('upgrade', (req, socket, head) => {
       if (count > 90 || !NOTE.test(note)) return;
       fromHere(id, note, ws);
     });
-    ws.on('close', () => leave(ws, id));
+    ws.on('close', () => { clearTimeout(end); leave(ws, id); });
     ws.on('error', () => leave(ws, id));
   });
 });
