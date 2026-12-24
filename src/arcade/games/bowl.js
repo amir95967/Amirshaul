@@ -255,7 +255,9 @@ export default class Bowl {
   things() {
     const { scene } = this.stage;
     // Pins: 10 for each of the four who may play, and the same below the floor
-    const lathe = new THREE.LatheGeometry(new THREE.SplineCurve(PIN.map(([r, y]) => new THREE.Vector2(r, y - MID))).getPoints(this.stage.level ? 44 : 26).map((v) => new THREE.Vector2(Math.max(0, v.x), v.y)), this.stage.level ? 28 : 16);
+    const line = new THREE.SplineCurve(PIN.map(([r, y]) => new THREE.Vector2(r, y - MID)));
+    const turned = (up, round) => new THREE.LatheGeometry(line.getPoints(up).map((v) => new THREE.Vector2(Math.max(0, v.x), v.y)), round);
+    const lathe = turned(...[[20, 14], [30, 20], [44, 28]][this.stage.level]);
     const c = [];
     const { position } = lathe.attributes;
     for (let i = 0; i < position.count; i += 1) { const y = position.getY(i) + MID; const red = (y > 0.243 && y < 0.254) || (y > 0.262 && y < 0.273); c.push(...(red ? [0.72, 0.02, 0.03] : y < 0.012 ? [0.4, 0.38, 0.34] : [0.93, 0.91, 0.86])); }
@@ -267,7 +269,7 @@ export default class Bowl {
     this.balls = COLOURS.map((colour, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(BALL, 40, 28), breathe(new THREE.MeshStandardMaterial({ map: marble(colour, i), roughness: 0.08, metalness: 0.05, envMapIntensity: 2.2 }))); m.castShadow = true; m.visible = false; scene.add(m); return m; });
     if (this.stage.level) {
       const g = new THREE.Group();
-      this.pins2 = new THREE.InstancedMesh(lathe, skin, 70);
+      this.pins2 = new THREE.InstancedMesh(turned(18, 12), skin, 70); // only seen in the shine of the floor
       this.pins2.instanceMatrix = this.pins.instanceMatrix;
       this.pins2.frustumCulled = false;
       this.ball2 = new THREE.Mesh(this.balls[0].geometry, this.balls[0].material);
