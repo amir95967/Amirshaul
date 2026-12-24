@@ -29,7 +29,7 @@ const v3 = new THREE.Vector3();
 
 export default class Drive {
   constructor(stage, shell) {
-    Object.assign(this, { stage, shell, bar: true, sides: true, cap: 45, cars: [], built: -1 });
+    Object.assign(this, { stage, shell, way: true, sides: true, cap: 45, cars: [], built: -1 });
     this.pads = [{ id: 'drift', label: 'דריפט', side: 'r' }, { id: 'nitro', label: 'ניטרו', side: 'l', gauge: true }];
     this.engine = new Hum(shell.sound, 'engine');
     this.wind = new Hum(shell.sound, 'wind');

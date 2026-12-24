@@ -119,7 +119,7 @@ export class Track {
       let d = seg.gate ? 30 : 19;
       // A few quiet seconds to find one's feet, however fast this world is.
       if (seg.first) d = this.start + (this.start > 2 ? 34 : Math.max(44, seg.speed * 3.6));
-      for (; d < seg.len - 17; d += step * (0.92 + this.r() * 0.3)) rows.push([d, this.pick(k, c.solid)]);
+      for (; d < seg.len - 17; d += step * (0.92 + this.r() * 0.3)) rows.push([d, this.pick(k, c.solid || (seg.first && !rows.length))]);
     }
 
     let from = seg.first ? this.start + 12 : seg.gate ? 16 : 9;

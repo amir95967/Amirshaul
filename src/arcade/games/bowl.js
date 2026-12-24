@@ -156,7 +156,7 @@ export default class Bowl {
     stage.scene.background = new THREE.Color('#050507');
     const lane = mat('lane');
     lane.transparent = stage.level > 0;
-    lane.opacity = stage.level ? 0.84 : 1;
+    lane.opacity = stage.level ? 0.9 : 1;
     lane.roughness = 0.5;
     this.room();
     this.things();
@@ -234,7 +234,14 @@ export default class Bowl {
     stage.scene.add(mid);
   }
 
-  gutter(k, x, w) { const n = 5; for (let i = 0; i < n; i += 1) { const a = -1 + ((i + 0.5) / n) * 2; k.quad('gloss', x + (a * w) / 2, -0.09 + a * a * 0.07, -9.3, w / n + 0.01, 18.6, { rx: -Math.PI / 2, ry: -a * 0.62, order: 'ZYX', c: '#2b2e34' }); } }
+  // Half a pipe beside the lane.
+  gutter(k, x, w) {
+    const a = k.part('gloss');
+    const n = 8;
+    const base = a.p.length / 3;
+    for (let i = 0; i <= n; i += 1) { const t = Math.PI * (i / n); const nx = Math.cos(t); const ny = Math.sin(t); for (const z of [0, -18.6]) { a.p.push(x - (nx * w) / 2, -0.005 - ny * 0.085, z); a.n.push(nx * 0.8, ny, 0); a.t.push(0, 0); a.c.push(0.028, 0.03, 0.038); } }
+    for (let i = 0; i < n; i += 1) { const q = base + i * 2; a.i.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+  }
 
   // The same things once more below the floor, for its polish.
   under(g) {
@@ -395,7 +402,7 @@ export default class Bowl {
   }
 
   tick(dt, live) {
-    const { alley, shell, stage } = this;
+    const { alley, shell } = this;
     this.past += dt;
     let n = 0;
     while (this.past > 1 / 120 && n < 8) { this.past -= 1 / 120; this.clock += 1 / 120; alley.step(this.clock); n += 1; }
@@ -572,8 +579,9 @@ export default class Bowl {
     amir.root.visible = false;
     const p = this.alley.ball.translation();
     const rolling = this.phase === 'roll';
-    const z = rolling ? clamp(p.z + 2.5, -14.6, 2.15) : this.phase === 'sweep' && this.wait < 1.1 ? -14.6 : 2.15;
-    const y = rolling || z < 0 ? mix(1.42, 1.02, clamp(-z / 14, 0, 1)) : 1.42;
+    const home = tall ? 2.7 : 2.95;
+    const z = rolling ? clamp(p.z + 2.7, -14.6, home) : this.phase === 'sweep' && this.wait < 1.1 ? -14.6 : home;
+    const y = rolling || z < 0 ? mix(1.5, 1.02, clamp(-z / 14, 0, 1)) : 1.5;
     this.eye ??= new THREE.Vector3(this.x * 0.6, y, z);
     const k = Math.min(1, dt * (rolling ? 5.5 : 4));
     this.eye.x += ((rolling ? p.x * 0.5 : this.x * 0.6) - this.eye.x) * k;
@@ -581,7 +589,7 @@ export default class Bowl {
     this.eye.z += (z - this.eye.z) * k;
     camera.position.copy(this.eye);
     if (this.phase === 'roll' && this.crash && this.wait - this.crash < 0.3) camera.position.y += (Math.random() - 0.5) * 0.02;
-    camera.lookAt(this.eye.x * 0.6, mix(tall ? 0.15 : 0.3, 0.3, clamp(-this.eye.z / 12, 0, 1)), Math.max(FAR - 0.4, this.eye.z - (tall ? 6.4 : 8)));
+    camera.lookAt(this.eye.x * 0.6, mix(tall ? 0.1 : 0.05, 0.3, clamp(-this.eye.z / 12, 0, 1)), Math.max(FAR - 0.4, this.eye.z - (tall ? 6.4 : 8)));
     camera.fov = this.stage.fov(tall ? 58 : 46, 17);
   }
 

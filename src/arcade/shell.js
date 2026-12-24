@@ -146,7 +146,7 @@ class Shell {
   }
 
   // The start screen covers part of the picture: what matters moves to the part that is left.
-  aside() { const { stage } = this; stage.shift = this.mode === 'menu' ? (stage.tall ? [0, 0.27] : [0.245, 0]) : this.mode === 'over' && !stage.tall ? [0.2, 0] : null; }
+  aside() { const { stage } = this; stage.shift = this.mode === 'menu' ? (stage.tall ? [0, 0.01] : [0.245, 0]) : this.mode === 'over' && !stage.tall ? [0.2, 0] : null; }
 
   // Alone, on a stage of one's choice.
   solo(level) {
@@ -167,8 +167,8 @@ class Shell {
     $('#rivals').replaceChildren();
     $('#toast').replaceChildren();
     all('.way u').forEach((u) => u.remove());
-    $('.way').hidden = !this.game.bar;
-    if (this.game.bar) for (const p of this.set.players) if (!p.me) { const u = el('u'); u.style.background = COLOURS[p.i]; u.dataset.i = p.i; $('.way').append(u); }
+    $('.way').hidden = !this.game.way;
+    if (this.game.way) for (const p of this.set.players) if (!p.me) { const u = el('u'); u.style.background = COLOURS[p.i]; u.dataset.i = p.i; $('.way').append(u); }
     this.makePads(this.game.pads || []);
     this.game.begin(this.set);
     this.started = false;
