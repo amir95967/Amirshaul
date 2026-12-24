@@ -4,7 +4,7 @@
 import { every } from './ticker.js';
 
 const OWN = (import.meta.env.DEV && new URLSearchParams(location.search).get('relay')) || `${location.origin.replace(/^http/, 'ws')}/api/room`;
-const SPARE = (import.meta.env.DEV && new URLSearchParams(location.search).get('spare')?.split(',')) || (import.meta.env.DEV ? [] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt']);
+const SPARE = (import.meta.env.DEV && new URLSearchParams(location.search).get('spare')?.split(',')) || (import.meta.env.DEV ? [] : ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt']);
 
 const APART = 2500; // a friend not heard on a road for this long needs others to pass his notes on
 const DEAD = 13000; // a line without any answer for this long is dialled again

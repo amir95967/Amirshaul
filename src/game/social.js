@@ -144,7 +144,7 @@ export class Social {
     $('#r-go').textContent = 'מתחברים...';
     $('#r-say').textContent = '';
     const code = this.code || newCode($('#r-new input[name=size]:checked').value);
-    const room = new Room({ change: () => this.show(), go: (race, wait) => this.go(race, wait), moves: (m) => this.game.moves(m), closed: (why) => this.lost({ full: 'החדר מלא.', kicked: 'המארח הוציא אתכם מהחדר.', shut: 'המארח סגר את החדר.' }[why]), news: (t) => this.game.said({ name: '', i: 0 }, t), says: (who, what) => this.game.said(who, what) });
+    const room = new Room({ change: () => this.show(), go: (race, wait) => this.go(race, wait), moves: (m) => this.game.moves(m), closed: (why) => this.lost({ full: 'החדר מלא.', kicked: 'המארח הוציא אתכם מהחדר.', shut: 'המארח סגר את החדר.' }[why]), away: () => this.game.away?.() ?? document.hidden, news: (t) => this.game.said({ name: '', i: 0 }, t), says: (who, what) => this.game.said(who, what) });
     this.room = room;
     try {
       await room.enter(name, code, this.before(code));

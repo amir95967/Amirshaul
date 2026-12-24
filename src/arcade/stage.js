@@ -162,11 +162,15 @@ export class Stage {
 
   start(tick) { this.tick = tick; this.last = performance.now(); this.wake(); }
 
+  // Hidden, or no longer drawn by the browser although it does not say so
+  get asleep() { return document.hidden || (!this.still && !this.idle && performance.now() - (this.framed || 0) > 700); }
+
   wake() { if (!this.raf && !this.still && this.tick) { this.last = performance.now(); this.raf = requestAnimationFrame((n) => this.loop(n)); } }
 
   loop(now) {
     this.raf = 0;
     if (document.hidden) return;
+    this.framed = performance.now();
     const took = Math.min(250, now - this.last || 16);
     this.last = now;
     this.step(Math.min(0.05, took / 1000));

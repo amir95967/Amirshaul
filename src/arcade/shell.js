@@ -362,6 +362,7 @@ class Shell {
       fact: (i, e) => { if (this.set && !this.set.solo) this.game.fact?.(i, e); },
       closed: (why) => this.lost({ full: 'החדר מלא.', kicked: 'המארח הוציא אתכם מהחדר.', shut: 'המארח סגר את החדר.' }[why]),
       news: (t) => this.toast(t),
+      away: () => this.stage.asleep,
       says: (who, what) => this.talk(who, what),
     }, { cap: this.game.cap || 150 });
     this.room = room;
@@ -684,7 +685,7 @@ class Shell {
     // With friends the game goes on while this page is behind another one.
     let behind = 0;
     every(100, () => {
-      if (!document.hidden || !this.room || !this.game || !/^(run|watch)$/.test(this.mode)) { behind = 0; return; }
+      if (!this.room || !this.game || !/^(run|watch)$/.test(this.mode) || !this.stage.asleep) { behind = 0; return; }
       const now = performance.now();
       let left = behind ? Math.min(2.5, (now - behind) / 1000) : 0.1;
       behind = now;
