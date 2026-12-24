@@ -4,7 +4,7 @@ import { crown } from '../../game/kit.js';
 import { breathe } from '../../game/mats.js';
 import { Crowd } from '../../game/people.js';
 import { Hum } from '../noise.js';
-import { amir, face, other } from '../bodies.js';
+import { amir, face, helmet, other } from '../bodies.js';
 import { CRACK, RAMP, Skier, Slope } from '../sim/ski.js';
 
 const MORNING = { top: '#2f6fc0', low: '#dcebf6', soil: '#b9cbdc', sun: '#fff0d6', power: 5.2, dir: from(-52, 30), env: 0.95, cloud: 0.42, haze: 0.0017, hazeC: '#c3d8ea', glow: 0.25, lit: 0, disc: 1.2 };
@@ -57,15 +57,7 @@ export default class Ski {
 
   // Helmet, goggles, skis and poles
   equip(p, colour) {
-    p.fit('Bip01_Head', (k) => {
-      k.shape('gloss', new THREE.SphereGeometry(0.124, 30, 20, 0, Math.PI * 2, 0, Math.PI * 0.58), 0, 1.722, 0.008, { s: [0.94, 1.02, 1.12], rx: -0.16, c: colour });
-      k.shape('gloss', new THREE.TorusGeometry(0.121, 0.009, 8, 34), 0, 1.705, 0.004, { s: [0.95, 1.12, 1], rx: Math.PI / 2 - 0.16, c: '#17191d' });
-      for (const e of [-1, 1]) k.ball('gloss', e * 0.103, 1.668, 0.0, 0.026, 0.044, 0.036, { c: '#17191d', n: 14 });
-      const rim = Array.from({ length: 26 }, (_, i) => { const a = (i / 26) * Math.PI * 2; const c = Math.cos(a); const n = Math.sin(a); const x = 0.078 * Math.sign(c) * Math.abs(c) ** 0.6; return [x, 1.695 + 0.036 * Math.sign(n) * Math.abs(n) ** 0.7, 0.15 - x * x * 6]; });
-      k.tube('rubber', rim, 0.009, { closed: true, steps: 78, n: 8, c: '#17191d' });
-      k.shape('chrome', new THREE.SphereGeometry(0.1, 24, 12, Math.PI * 0.18, Math.PI * 0.64, Math.PI * 0.36, Math.PI * 0.28), 0, 1.695, 0.048, { s: [0.92, 1.05, 1], ry: 0, c: '#ff9d3c' });
-      k.tube('rubber', [[-0.084, 1.7, 0.1], [-0.12, 1.71, 0.02], [-0.09, 1.72, -0.1], [0, 1.725, -0.136], [0.09, 1.72, -0.1], [0.12, 1.71, 0.02], [0.084, 1.7, 0.1]], 0.011, { c: '#17191d', n: 7, steps: 48 });
-    });
+    p.fit('Bip01_Head', (k) => helmet(k, colour));
     const make = (draw) => { const k = new Kit(); draw(k); const g = new THREE.Group(); for (const m of k.meshes()) { m.frustumCulled = false; g.add(m); } p.root.add(g); return g; };
     p.skis = [0, 1].map(() => make((k) => {
       k.box('gloss', 0, 0.012, 0, 0.082, 0.016, 1.42, { c: colour, b: 0.005 });
