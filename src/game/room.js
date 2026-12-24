@@ -57,7 +57,7 @@ export class Meeting {
     this.spoke = Date.now();
     const { race } = this;
     const now = Date.now();
-    const note = { v: this.rules, n: this.name, s: this.since, r: this.round, p: this.racing ? 1 : 0, a: document.hidden ? 1 : 0, e: race?.ends[this.id] ?? null, k: [...this.folk].filter(([, p]) => !p.gone && now - p.at < HERE).map(([id]) => id), ...this.more?.() };
+    const note = { v: this.rules, n: this.name, s: this.since, r: this.round, p: this.racing ? 1 : 0, a: (this.on.away?.() ?? document.hidden) ? 1 : 0, e: race?.ends[this.id] ?? null, k: [...this.folk].filter(([, p]) => !p.gone && now - p.at < HERE).map(([id]) => id), ...this.more?.() };
     if (this.host === this.id) { note.o = this.option; if (this.out.size) note.x = [...this.out].slice(-6); }
     // Whoever missed the call to start, or the end, hears of it here.
     if (race && !race.done) note.g = { ...this.callOf(race), in: Math.round(race.start - performance.now()) };

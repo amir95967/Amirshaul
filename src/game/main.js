@@ -719,6 +719,7 @@ const game = {
   rivals: setRivals,
   moves(m) { for (const [i, s] of Object.entries(m)) { const r = rivals.get(Number(i)); if (r) { r.to = s; r.age = 0; } } },
   finished: () => !race || race.done,
+  away: () => asleep(),
   alone(on) { $('#net').hidden = !on || !race; },
   halt(won) {
     if (!race || (race.over && mode === 'raced')) return;
@@ -856,7 +857,7 @@ function tick(dt) {
     }
     if (api.still) world.work(0, 1e9);
     // Away in another tab during a race: for a while he finds the way by himself.
-    if (api.auto || (race && document.hidden && away < 20)) autopilot(run, { slip: api.slip || 0 });
+    if (api.auto || (race && away < 20 && asleep())) autopilot(run, { slip: api.slip || 0 });
     hud();
   }
   if (ending) {
@@ -1033,6 +1034,7 @@ let ratio = 1;
 function loop(now) {
   raf = 0;
   if (mode === 'paused' || mode === 'win' || document.hidden) return;
+  framed = performance.now();
   pad();
   const took = Math.min(250, now - last || 16);
   const dt = Math.min(0.05, took / 1000);
@@ -1182,10 +1184,13 @@ function resume() {
   if (mode !== 'paused') return; show('run'); sound.wake(); if (!race || performance.now() > race.start) sound.start(); last = performance.now(); wake();
 }
 // A race goes on while this page is behind another one.
+// Some browsers stop drawing a page without telling it that it is hidden, so the pictures themselves are watched.
 let away = 0;
 let behind = 0;
+let framed = 0;
+const asleep = () => document.hidden || (!api.still && performance.now() - framed > 700);
 every(100, () => {
-  if (!document.hidden || !race || !run || !(mode === 'run' || mode === 'watch')) { behind = 0; return; }
+  if (!race || !run || !(mode === 'run' || mode === 'watch') || !asleep()) { behind = 0; return; }
   const now = performance.now();
   let left = behind ? Math.min(2.5, (now - behind) / 1000) : 0.1;
   behind = now;
