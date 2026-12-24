@@ -339,7 +339,7 @@ export class Room extends Meeting {
   // First those who made it, by time; then the rest, by how far they got.
   order(race) {
     return race.m.map((id, i) => { const e = race.ends[id]; const f = race.far?.[i]; return { i, id, time: e?.[0] ?? null, far: e?.[1] ?? f?.progress ?? 0, dist: e?.[2] ?? f?.dist ?? 0, in: e !== undefined, left: e === undefined && this.lost(id) }; })
-      .sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || b.far - a.far || a.i - b.i);
+      .sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || b.dist - a.dist || b.far - a.far || a.i - b.i);
   }
 
   closing(race) { if (race.table[0]?.id === this.id && race.table[0].in) this.wins += 1; }
