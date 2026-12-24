@@ -571,7 +571,7 @@ export default class Bowl {
       amir.root.position.set(tall ? 0.42 : 0.95, 0, 0.75);
       amir.root.rotation.y = Math.PI + (tall ? -0.2 : -0.35) ;
       camera.position.set(-0.55 + Math.sin(this.at0 * 0.3) * 0.12, 1.42, tall ? 4.3 : 3.9);
-      camera.lookAt(tall ? 0.15 : 0.35, 1, 0);
+      camera.lookAt(tall ? 0.15 : 0.35, tall ? 1.22 : 1, 0);
       camera.fov = this.stage.fov(40, 26);
       this.eye = null;
       return;

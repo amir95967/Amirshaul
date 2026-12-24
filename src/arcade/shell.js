@@ -162,6 +162,7 @@ class Shell {
     this.done = false;
     this.result = null;
     this.shown = {};
+    this.hint('');
     $('#goal').textContent = '';
     $('#extra').replaceChildren();
     $('#rivals').replaceChildren();

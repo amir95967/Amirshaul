@@ -438,7 +438,7 @@ export default class Pool {
       this.amir.root.position.set(tall ? 0.32 : 0.2, -0.82, -t.len / 2 - 0.75);
       this.amir.root.rotation.y = Math.PI + 0.1;
       camera.position.set(Math.sin(a) * 2 + (tall ? 0.1 : -0.25), tall ? 1.1 : 0.95, tall ? 2.3 : 2.55);
-      camera.lookAt(tall ? 0.2 : 0, tall ? 0.02 : 0.16, -0.7);
+      camera.lookAt(tall ? 0.2 : 0, tall ? 0.3 : 0.16, -0.7);
       camera.fov = this.stage.fov(38, 27);
       this.cam = null;
       return;
@@ -461,7 +461,7 @@ export default class Pool {
       const L = t.len / 2 + 0.24;
       const W = t.wid / 2 + 0.24;
       const a = camera.aspect;
-      if (tall) { const v = 40; const h = Math.max(L / Math.tan((v / 2) * 0.01745) * 1.12, W / (Math.tan((v / 2) * 0.01745) * a) * 1.06); fov = v; px = 0; py = h; pz = 0.42; lx = 0; lz = 0.02 + h * 0.012; } else { const v = 34; const h = Math.max(W / Math.tan((v / 2) * 0.01745) * 1.2, L / (Math.tan((v / 2) * 0.01745) * a) * 1.22); fov = v; px = -h * 0.42; py = h * 0.9; pz = 0; lx = -0.02; lz = 0; up = 1; }
+      if (tall) { const v = 40; const h = Math.max(L / Math.tan((v / 2) * 0.01745) * 1.12, W / (Math.tan((v / 2) * 0.01745) * a) * 1.22); fov = v; px = 0.1; py = h; pz = 0.42; lx = 0.1; lz = 0.02 + h * 0.012; } else { const v = 34; const h = Math.max(W / Math.tan((v / 2) * 0.01745) * 1.2, L / (Math.tan((v / 2) * 0.01745) * a) * 1.22); fov = v; px = -h * 0.42; py = h * 0.9; pz = 0; lx = -0.02; lz = 0; up = 1; }
     }
     this.cam ??= { p: new THREE.Vector3(px, py, pz), l: new THREE.Vector3(lx, ly, lz), f: fov, u: up };
     const k = Math.min(1, dt * 5);
