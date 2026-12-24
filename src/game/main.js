@@ -740,6 +740,7 @@ function home() {
   sound.stop();
   show('menu');
   tab('home');
+  setup = {}; // always a new road, whatever was run or watched before
   pick(0);
   intro = 0;
   last = performance.now();
