@@ -1,14 +1,15 @@
 // The five places and the finish: road, buildings, street furniture and what blocks the way.
 import * as THREE from 'three';
-import { Kit, tree, crown, palm, letters, plane } from './kit.js';
+import { Kit, tree, crown, palm, letters, plane, shade, each } from './kit.js';
 import { ground, air, breathe, load } from './mats.js';
-import { CHAPTERS, FINALE } from './story.js';
+import { PLACES, RAIL, SCENES, BARS } from './beyond.js';
+import { CHAPTERS, STAGES, stageOf } from './story.js';
 import { LANE, HALF, rng } from './track.js';
 
 const PI = Math.PI;
 const W = '#f4f2ec';
 const RED = '#c5261b';
-const styleOf = (ci) => (CHAPTERS[ci] || FINALE).id;
+const styleOf = (ci) => CHAPTERS[ci].id;
 
 // road surface, pavement and how wide it is, kerb paint, what lies beyond
 export const PLACE = {
@@ -18,10 +19,10 @@ export const PLACE = {
   matrix: { road: 'asphalt', walk: 'concrete', wide: 5, kerb: [W, '#8d9398'], mark: '#f1f0ea', ground: 'concrete', needs: ['asphalt', 'concrete', 'tower', 'paint', 'metal', 'bark', 'leaf'], folk: [5, 7.4] },
   kali: { road: 'tiles', walk: null, wide: 0, kerb: null, mark: null, ground: 'black', needs: ['tiles', 'floor', 'rack', 'paint', 'metal', 'concrete', 'brick'], folk: [4.05, 4.25] },
   next: { road: 'wood', walk: null, wide: 0, kerb: null, mark: null, ground: 'water', needs: ['wood', 'paint', 'metal', 'concrete', 'bark', 'palm'] },
+  ...PLACES,
 };
 export const prepare = (ci) => load(PLACE[styleOf(ci)].needs);
 
-const shade = (k, x, d, w, l, y = 0.012) => k.quad('shade', x, y, -d, w, l, { rx: -PI / 2, uv: [1, 1] });
 
 /* ---------------------------------------------------- street furniture -- */
 function lamp(k, s, d, x, { h = 6.4, c = '#33373b', warm = '#ffd9a0', on = 0 } = {}) {
@@ -323,6 +324,7 @@ const SCENE = {
       k.shape('canvas', t, x, -0.6, -d, { c: '#fffaf0' });
     }
   },
+  ...SCENES,
 };
 
 /* --------------------------------------------------------------- road -- */
@@ -336,7 +338,9 @@ function deck(k, id, seg, from, to) {
     const mid = -(lo + hi) / 2;
     if (id === 'next') k.box('wood', 0, -0.16, mid, HALF * 2 + 0.7, 0.32, hi - lo, { c: '#d8b48a', b: 0.02 });
     else if (id === 'kali') k.box('floor', 0, -0.03, mid, wide * 2, 0.06, hi - lo, { b: 0, m: 2.4 });
-    else k.box(p.road, 0, -0.3, mid, HALF * 2, 0.6, hi - lo, { b: 0.02, c: id === 'college' ? '#cfc8bb' : '#ffffff', v: -mid, u: id === 'army' ? 3.6 : 0 });
+    else if (id === 'space') { k.box('hull', 0, -0.2, mid, HALF * 2, 0.4, hi - lo, { c: '#59616b', b: 0.03, v: -mid }); for (let d = Math.ceil(lo / 4.2) * 4.2; d < hi - 1.8; d += 4.2) for (const l of [-0.5, 0.5]) k.box('glow', l * LANE, 0.004, -(d + 0.9), 0.09, 0.012, 1.5, { c: '#8fdcff', glow: 2.6, b: 0 }); }
+    else if (id === 'future') { k.box('wet', 0, -0.03, mid, HALF * 2, 0.06, hi - lo, { b: 0, c: '#8f97a3', v: -mid }); for (let d = Math.ceil(lo / 4.2) * 4.2; d < hi - 2; d += 4.2) for (const l of [-0.5, 0.5]) k.box('glow', l * LANE, 0.006, -(d + 1), 0.1, 0.01, 1.9, { c: '#e6f6ff', glow: 1.7, b: 0 }); }
+    else k.box(p.road, 0, -0.3, mid, HALF * 2, 0.6, hi - lo, { b: 0.02, c: id === 'college' ? '#cfc8bb' : id === 'sea' ? '#9fc2b4' : '#ffffff', v: -mid, u: id === 'army' ? 3.6 : 0 });
   };
   for (const g of cuts) { slab(a, g.d0); a = g.d1; pit(k, id, g); }
   slab(a, to);
@@ -357,6 +361,14 @@ function pit(k, id, g) {
   const wide = id === 'kali' ? HALF + 1.7 : HALF;
   const c = { army: '#8d7147', kali: '#3a4048', next: '#24474f' }[id] || '#8b8378';
   const t = id === 'army' ? 'sand' : 'concrete';
+  if (id === 'space' || id === 'future') {
+    // Torn open: lit edges and bare beams
+    const w2 = id === 'space' ? HALF : HALF + 0.2;
+    for (const [d, e] of [[g.d0, 1], [g.d1, -1]]) { k.box('hull', 0, -0.5, -d + e * 0.12, w2 * 2, 0.95, 0.24, { c: '#4c545b', b: 0.02 }); k.box('glow', 0, 0.02, -d + e * 0.05, w2 * 2, 0.05, 0.08, { c: '#ffb400', glow: 7, b: 0 }); k.box('glow', 0, -0.75, -d - e * 0.01, w2 * 2, 0.05, 0.03, { c: '#ff2436', glow: 6, b: 0 }); }
+    for (const q of [-2.4, -0.8, 0.9, 2.5]) k.tube('metal', [[q, -0.7, -g.d0], [q + 0.2, -1.1, mid], [q, -0.7, -g.d1]], 0.07, { c: '#6d757d', n: 6, steps: 8 });
+    if (id === 'future') { for (const s of [-1, 1]) k.box('concrete', s * (HALF + 0.15), -5, mid, 0.3, 9.9, l, { c: '#1b1e24', b: 0 }); for (const [d, e] of [[g.d0, 1], [g.d1, -1]]) k.box('concrete', 0, -5.4, -d + e * 0.15, HALF * 2, 9, 0.3, { c: '#1b1e24', b: 0 }); k.box('glow', 0, -9, mid, HALF * 2, 0.1, l, { c: '#ff3fb4', glow: 0.5, b: 0 }); }
+    return;
+  }
   if (id !== 'next') {
     for (const [d, w] of [[g.d0 - 0.15, 1], [g.d1 + 0.15, 1]]) k.box(t, 0, -3.1 * w, -d, wide * 2, 5.4, 0.3, { c, b: 0 });
     for (const s of [-1, 1]) k.box(t, s * (wide + 0.15), -2.8, mid, 0.3, 5.5, l, { c, b: 0 });
@@ -376,9 +388,10 @@ function pit(k, id, g) {
   }
 }
 
-function pavement(k, id, s, from, to) {
+function pavement(k, id, s, from, to, seg) {
   const p = PLACE[id];
   const mid = -(from + to) / 2;
+  if (RAIL[id]) { if (to - from > 1) RAIL[id](k, s, from, to, seg); return; }
   if (!p.walk || to - from < 0.5) return;
   k.box(p.walk, s * (HALF + 0.3 + p.wide / 2), 0, mid, p.wide, 0.3, to - from, { b: 0.01, c: id === 'matrix' ? '#e6e5e1' : id === 'college' ? '#cfc6b5' : '#ffffff', v: 0 });
   // Kerb stones, a metre and a half each
@@ -391,7 +404,7 @@ function corner(k, id, len, dir) {
   const z = -(len + HALF + 0.55);
   for (const x of [-3, 0, 3]) k.cyl('metal', x, 1.1, z - 0.12, 0.07, 2.4, { c: '#7f868c', n: 10 });
   k.box('paint', 0, 1.55, z, HALF * 2 + 0.2, 1.7, 0.09, { c: '#111214', b: 0.02 });
-  for (let q = -2; q <= 2; q += 1) for (const v of [-1, 1]) k.box('sign', q * 1.42 + dir * 0.0, 1.55 + v * 0.38, z + 0.055, 1.02, 0.4, 0.03, { rz: -dir * v * 0.82, c: '#ffbe0a', b: 0 });
+  for (let q = -2; q <= 2; q += 1) for (const v of [-1, 1]) k.box(BARS[id] ? 'glow' : 'sign', q * 1.42 + dir * 0.0, 1.55 + v * 0.38, z + 0.055, 1.02, 0.4, 0.03, { rz: -dir * v * 0.82, c: '#ffbe0a', b: 0, glow: BARS[id] ? 1.5 : 1 });
   for (const x of [-HALF, HALF]) k.box('glow', x, 2.52, z, 0.2, 0.2, 0.1, { c: '#ff8a00', glow: 6 });
   // Steel rail on the outside of the bend
   const x = -dir * (HALF + 0.3);
@@ -405,7 +418,6 @@ const stripes = (k, y, h, w, z = 0) => {
   for (let q = 0; q < n; q += 1) k.box('paint', -w / 2 + (q + 0.5) * (w / n), y, z, w / n - 0.001, h, 0.12, { c: q % 2 ? '#f4f2ec' : RED, b: 0.004 });
 };
 const posts = (k, w, h, c) => { for (const s of [-1, 1]) { k.box('metal', (s * w) / 2, h / 2, 0, 0.14, h, 0.14, { c, b: 0.02 }); k.box('metal', (s * w) / 2, 0.03, 0, 0.4, 0.06, 0.4, { c }); } };
-const each = (w, size, fn) => { const n = Math.max(1, Math.round(w / size)); for (let q = 0; q < n; q += 1) fn(-w / 2 + (q + 0.5) * (w / n), w / n, q); };
 
 const BLOCKS = {
   school: {
@@ -520,9 +532,12 @@ const BLOCKS = {
       k.box('metal', 0, 0.06, 0, 2.2, 0.12, 0.9, { c: '#3b4148' });
     },
   },
+  ...BARS,
 };
 
 /* --------------------------------------------------------- the world -- */
+// What lies on the road to help: colour and the word on it.
+export const HELPS = { shield: ['#4fc3ff', 'מגן'], magnet: ['#ff5a4a', 'מגנט'], double: ['#5be08c', 'x2'] };
 const signs = new Map();
 function board(key, lines, o, { lit = 0.35, clear = false } = {}) {
   if (!signs.has(key)) {
@@ -532,6 +547,17 @@ function board(key, lines, o, { lit = 0.35, clear = false } = {}) {
     signs.set(key, breathe(m));
   }
   return signs.get(key);
+}
+
+// Words that hang in the air, lit from within.
+function sign(w) {
+  const h = 160;
+  const t = new THREE.Mesh(plane, board(`w${w.text.join()}${w.fg}`, w.text, { w: Math.round((h * w.w) / w.h), h, bg: '#0b0c12', fg: w.fg, sizes: w.text.map(() => 112 / w.text.length), radius: 26, border: 8, edge: w.edge }, { lit: 2.1, clear: true }));
+  t.material.side = THREE.DoubleSide;
+  t.position.set(w.x, w.y, w.z);
+  t.rotation.y = w.ry;
+  t.scale.set(w.w, w.h, 1);
+  return t;
 }
 
 export class World {
@@ -556,7 +582,7 @@ export class World {
     this.earth.visible = !!p.ground;
     this.water = p.ground === 'water';
     if (p.ground) { this.earth.material = ground(p.ground); this.scaleOf = { grass: 3.5, sand: 7, concrete: 4, water: 9, black: 5 }[p.ground]; }
-    this.earth.position.y = this.water ? -1.7 : p.ground === 'black' ? -8.4 : -0.05;
+    this.earth.position.y = p.depth ?? (this.water ? -1.7 : p.ground === 'black' ? -8.4 : -0.05);
   }
 
   follow(x, z, t) {
@@ -618,7 +644,7 @@ export class World {
     const id = styleOf(seg.ci);
     const place = PLACE[id];
     prepare(seg.ci);
-    if (CHAPTERS[seg.ci] && seg.piece >= 1) prepare(seg.ci + 1);
+    if (seg.piece >= 1 || seg.portal) prepare((seg.ci + 1) % CHAPTERS.length);
     const r = rng(seg.id * 977 + 13);
     const first = seg.id === 0;
     const from = first ? -46 : HALF;
@@ -628,14 +654,14 @@ export class World {
     yield;
     const hall = id === 'kali';
     const start = first ? -44 : hall ? (seg.gate ? 15 : 0) : 9;
-    const scenery = hall ? new Kit() : k;
+    const scenery = hall || place.mirror ? new Kit() : k;
 
     for (const s of [-1, 1]) {
-      const end = s === seg.turn ? (hall ? seg.len - HALF - 2.7 : seg.len - 30) : seg.last ? seg.len - 12 : hall ? seg.len + HALF + (seg.turn ? 2.7 : 0) : seg.len + 22;
+      const end = s === seg.turn ? (hall ? seg.len - HALF - 2.7 : seg.len - 30) : seg.portal ? seg.len - 12 : hall ? seg.len + HALF + (seg.turn ? 2.7 : 0) : seg.len + 22;
       // The side that looks back at the road we came from stays free of anything deep.
       const lo = hall && !seg.gate && !first && s !== -Math.sign(seg.heading || 0) ? HALF + 2.7 : start;
-      yield* SCENE[id](scenery, r, s, hall ? Math.max(lo, first ? -44 : HALF) : lo, end, s !== -seg.heading);
-      pavement(k, id, s, first ? -46 : HALF, s === seg.turn ? seg.len - HALF - (place.wide + 0.4) : seg.turn ? seg.len + HALF + place.wide + 0.3 : seg.len + 10);
+      yield* SCENE[id](scenery, r, s, hall ? Math.max(lo, first ? -44 : HALF) : lo, end, s !== -seg.heading, seg);
+      pavement(k, id, s, first ? -46 : HALF, s === seg.turn ? seg.len - HALF - (place.wide + 0.4) : seg.turn ? seg.len + HALF + place.wide + 0.3 : seg.len + 10, seg);
     }
     if (hall) this.hall(scenery, seg, first ? -46 : seg.gate ? 14 : -HALF - 2.6, seg.turn ? seg.len + HALF + 2.6 : seg.len);
     if (seg.turn) {
@@ -653,22 +679,25 @@ export class World {
       } else {
         // Something to run towards: one more stretch of scenery behind the board.
         const m = new Kit();
-        if (id !== 'next') yield* SCENE[id](m, r, 1, 0, id === 'college' || id === 'matrix' ? 24 : 21);
+        if (id !== 'next') yield* SCENE[id](m, r, 1, 0, id === 'college' || id === 'matrix' ? 24 : 21, false, { len: 0 });
+        const words = m.words;
         const back = new THREE.Group();
         for (const x of m.pieces()) { back.add(x); yield; }
+        for (const w of words || []) back.add(sign(w));
         back.position.set(-seg.turn * 11, 0, -(seg.len + HALF + 5.4 - HALF));
         back.rotation.y = PI / 2;
         put(back);
       }
     }
-    for (const m of k.pieces()) { if (m.material.name === 'floor') m.renderOrder = 2; put(m); yield; }
-    if (hall) {
+    for (const m of k.pieces()) { if (m.material.name === 'floor' || m.material.name === 'wet') m.renderOrder = 2; put(m); yield; }
+    if (scenery !== k) {
       const parts = [];
+      for (const w of scenery.words || []) { const m = sign(w); put(m); }
       for (const m of scenery.pieces({ cast: false })) { parts.push(m); put(m); yield; }
       if (this.mirror) {
         // The polished floor: the same hall upside down beneath a slightly see-through surface.
         const under = new THREE.Group();
-        parts.forEach((m) => { const c = new THREE.Mesh(m.geometry, m.material); under.add(c); });
+        parts.filter((m) => m.material.name !== 'ray' && m.material.name !== 'bloom').forEach((m) => { const c = new THREE.Mesh(m.geometry, m.material); under.add(c); });
         under.scale.y = -1;
         under.position.y = -0.06;
         put(under);
@@ -676,7 +705,7 @@ export class World {
     }
     const extra = new THREE.Group();
     if (seg.gate) this.gate(extra, seg, 15);
-    if (seg.last) this.door(extra, seg);
+    if (seg.portal) this.door(extra, seg);
     put(extra);
     yield;
 
@@ -704,6 +733,15 @@ export class World {
         const t = new THREE.Mesh(plane, board('ai', ['AI'], { w: 256, h: 256, bg: null, fg: '#141414', sizes: [190] }, { lit: 1.01, clear: true }));
         t.position.z = 0.5;
         t.scale.set(0.92, 0.92, 1);
+        m.add(t);
+      } else if (HELPS[it.kind]) {
+        const [c, word] = HELPS[it.kind];
+        this.shell ??= new Map();
+        if (!this.shell.has(it.kind)) { const q = new Kit(); q.shape('chrome', new THREE.TorusGeometry(0.72, 0.06, 10, 40), 0, 0, 0, { c }); q.shape('chrome', new THREE.TorusGeometry(0.72, 0.035, 10, 40), 0, 0, 0, { ry: PI / 2, c }); q.cyl('glow', 0, 0, 0, 0.6, 0.07, { rx: PI / 2, c, glow: 1.25, n: 28 }); this.shell.set(it.kind, q.meshes()); }
+        this.shell.get(it.kind).forEach((q) => m.add(new THREE.Mesh(q.geometry, q.material)));
+        const t = new THREE.Mesh(plane, board(`h${it.kind}`, [word], { w: 256, h: 256, bg: null, fg: '#101114', sizes: [word.length > 3 ? 104 : 150] }, { lit: 1.01, clear: true }));
+        t.position.z = 0.06;
+        t.scale.set(1.1, 1.1, 1);
         m.add(t);
       } else {
         const t = new THREE.Mesh(plane, board(it.text, [it.text], { w: 640, h: 200, bg: '#141517', fg: '#ffc21a', sizes: [118], radius: 40, border: 12, edge: '#ffc21a' }, { lit: 2.2, clear: true }));
@@ -744,7 +782,7 @@ export class World {
   }
 
   gate(g, seg, d) {
-    const c = CHAPTERS[seg.ci] || FINALE;
+    const c = CHAPTERS[seg.ci];
     if (c.id === 'kali') d = 12.9;
     const k = new Kit();
     const x = HALF + 0.95;
@@ -761,38 +799,48 @@ export class World {
     }
     k.box('metal', 0, top - 0.55, -d + 0.34, HALF * 2 + 0.5, 2.5, 0.1, { c: '#2a2d31' });
     k.meshes().forEach((m) => g.add(m));
-    const t = new THREE.Mesh(plane, board(`g${c.id}`, [c.years, c.title], { w: 1024, h: 340, sizes: [92, 168], radius: 34, border: 14, bg: '#ffc21a', edge: '#17181a' }, { lit: c.id === 'college' || c.id === 'kali' ? 1.02 : 0.28 }));
+    const t = new THREE.Mesh(plane, board(`g${c.id}`, [c.years, c.title], { w: 1024, h: 340, sizes: [92, 168], radius: 34, border: 14, bg: '#ffc21a', edge: '#17181a' }, { lit: c.id === 'college' || c.id === 'kali' || BARS[c.id] ? 1.02 : 0.28 }));
     t.position.set(0, top - 0.55, -d + 0.41);
     t.scale.set(HALF * 2 + 0.3, 2.39, 1);
     g.add(t);
   }
 
+  // A door between worlds. Its frame belongs to this one, its light and its name to the next.
   door(g, seg) {
+    const id = CHAPTERS[seg.ci].id;
+    const n = (stageOf(seg.ci) + 1) % STAGES.length;
+    const next = seg.last ? { title: 'התפקיד הבא', tone: '#fff0c8' } : { title: `שלב ${n + 1}: ${STAGES[n].title}`, tone: ['#fff0c8', '#9fc4ff', '#6fe9ff', '#ff86dd'][n] };
+    const metal = id !== 'next';
+    const body = metal ? ['hull', '#dfe4ea', '#3a4048'] : ['paint', '#f7f3ea', '#f7f3ea'];
     const d = new THREE.Group();
     d.position.z = -(seg.len + 0.5);
     const k = new Kit();
-    k.box('wood', 0, -0.16, -3, 16, 0.32, 13, { c: '#d8b48a' });
-    for (const s of [-1, 1]) k.box('paint', s * 2.75, 3.7, 0, 0.9, 7.4, 1, { c: '#f7f3ea', b: 0.06 });
-    k.box('paint', 0, 7.75, 0, 6.6, 1, 1.1, { c: '#f7f3ea', b: 0.06 });
-    k.box('paint', 0, 8.4, 0, 7.2, 0.28, 1.4, { c: '#f7f3ea', b: 0.06 });
-    for (const s of [-1, 1]) k.box('chrome', s * 2.27, 3.6, 0.52, 0.09, 7.2, 0.06, { c: '#ffc95a' });
-    k.box('chrome', 0, 7.2, 0.52, 4.6, 0.09, 0.06, { c: '#ffc95a' });
-    k.quad('glow', 0, 3.6, -0.3, 4.6, 7.2, { c: '#fff0c8', glow: 7 });
-    for (let q = 0; q < 3; q += 1) k.box('concrete', 0, 0.05 + q * 0.1, 1.9 - q * 0.45, 6.6 - q * 0.4, 0.1, 1, { c: '#f1e8d6' });
+    k.box(metal ? 'hull' : 'wood', 0, -0.16, -3, 16, 0.32, 13, { c: metal ? '#59616b' : '#d8b48a' });
+    for (const s of [-1, 1]) k.box(body[0], s * 2.75, 3.7, 0, 0.9, 7.4, 1, { c: body[1], b: 0.06 });
+    k.box(body[0], 0, 7.75, 0, 6.6, 1, 1.1, { c: body[1], b: 0.06 });
+    k.box(body[0], 0, 8.4, 0, 7.2, 0.28, 1.4, { c: body[1], b: 0.06 });
+    const edge = metal ? ['glow', next.tone, 5] : ['chrome', '#ffc95a', 1];
+    for (const s of [-1, 1]) k.box(edge[0], s * 2.27, 3.6, 0.52, 0.09, 7.2, 0.06, { c: edge[1], glow: edge[2] });
+    k.box(edge[0], 0, 7.2, 0.52, 4.6, 0.09, 0.06, { c: edge[1], glow: edge[2] });
+    k.quad('glow', 0, 3.6, -0.3, 4.6, 7.2, { c: next.tone, glow: 7 });
+    k.shape('ray', plane, 0, 3.8, 0.7, { s: [13, 13, 1], c: next.tone, glow: 0.7 });
+    for (let q = 0; q < 3; q += 1) k.box(metal ? 'hull' : 'concrete', 0, 0.05 + q * 0.1, 1.9 - q * 0.45, 6.6 - q * 0.4, 0.1, 1, { c: metal ? '#8f979f' : '#f1e8d6' });
     k.meshes().forEach((m) => d.add(m));
-    this.leaves = [-1, 1].map((s) => {
+    const leaves = [-1, 1].map((s) => {
       const p = new THREE.Group();
       p.position.set(s * 2.24, 0, 0.12);
       const l = new Kit();
-      l.box('wood', -s * 1.12, 3.58, 0, 2.2, 7.1, 0.16, { c: '#8f3a1e', b: 0.02 });
-      for (const y of [1.7, 5.1]) { l.box('wood', -s * 1.12, y, 0.1, 1.5, 2.5, 0.06, { c: '#a34826', b: 0.03 }); l.box('wood', -s * 1.12, y, 0.13, 1.1, 2.1, 0.05, { c: '#8f3a1e', b: 0.03 }); }
+      const [stuff, a, b] = metal ? ['hull', '#6d757e', '#8b939c'] : ['wood', '#8f3a1e', '#a34826'];
+      l.box(stuff, -s * 1.12, 3.58, 0, 2.2, 7.1, 0.16, { c: a, b: 0.02 });
+      for (const y of [1.7, 5.1]) { l.box(stuff, -s * 1.12, y, 0.1, 1.5, 2.5, 0.06, { c: b, b: 0.03 }); l.box(stuff, -s * 1.12, y, 0.13, 1.1, 2.1, 0.05, { c: a, b: 0.03 }); }
       l.tube('chrome', [[-s * 1.98, 3, 0.12], [-s * 1.98, 3, 0.28], [-s * 1.98, 3.9, 0.28], [-s * 1.98, 3.9, 0.12]], 0.035, { c: '#ffc95a', n: 8, steps: 16 });
       l.meshes().forEach((m) => p.add(m));
       p.userData.s = s;
       d.add(p);
       return p;
     });
-    const t = new THREE.Mesh(plane, board('door', ['התפקיד הבא'], { w: 1024, h: 220, sizes: [168], radius: 30, border: 12, bg: '#ffc21a' }, { lit: 0.5 }));
+    (this.leaves ??= new Map()).set(seg.id, leaves);
+    const t = new THREE.Mesh(plane, board(`door${next.title}`, [next.title], { w: 1024, h: 220, sizes: [150], radius: 30, border: 12, bg: '#ffc21a' }, { lit: metal ? 1.02 : 0.5 }));
     t.position.set(0, 9.7, 0.4);
     t.scale.set(8.4, 1.8, 1);
     d.add(t);
@@ -800,22 +848,23 @@ export class World {
   }
 
   // 0 closed, 1 open
-  openDoor(k) { for (const p of this.leaves || []) { p.rotation.y = p.userData.s * k * 1.9; p.updateMatrix(); p.updateMatrixWorld(true); } }
+  openDoor(id, k) { for (const p of this.leaves?.get(id) || []) { p.rotation.y = p.userData.s * k * 1.9; p.updateMatrix(); p.updateMatrixWorld(true); } }
 
   drop(seg) {
     this.todo = this.todo.filter((q) => q.id !== seg.id);
     const g = this.groups.get(seg.id);
     if (!g) return;
     this.scene.remove(g);
-    const keep = new Set([plane, ...(this.orb || []).map((m) => m.geometry)]);
+    const keep = new Set([plane, ...(this.orb || []).map((m) => m.geometry), ...[...(this.shell?.values() || [])].flatMap((l) => l.map((m) => m.geometry))]);
     for (const list of this.cache.values()) list.forEach((m) => keep.add(m.geometry));
     g.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !keep.has(o.geometry)) o.geometry.dispose(); });
     this.groups.delete(seg.id);
+    this.leaves?.delete(seg.id);
     this.pits = this.pits.filter((p) => p.id !== seg.id);
     this.holes();
   }
 
-  clear() { for (const id of [...this.groups.keys()]) this.drop({ id }); this.leaves = null; }
+  clear() { for (const id of [...this.groups.keys()]) this.drop({ id }); }
 }
 
 // One of each kind of surface that only appears later, for the dress rehearsal.

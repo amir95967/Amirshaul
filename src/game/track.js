@@ -1,6 +1,6 @@
 // The road as plain data: segments, 90-degree corners, obstacle rows, coins.
 // No graphics here, so the rules can be tested on their own.
-import { CHAPTERS, FINALE } from './story.js';
+import { CHAPTERS } from './story.js';
 
 export const LANE = 2.3;
 export const HALF = 3.6; // half of the road's width
@@ -28,6 +28,8 @@ const ROWS = [
   { p: 'HBL', w: (k) => (k > 0.6 ? 1.5 : 0) }, { p: 'LBH', w: (k) => (k > 0.6 ? 1.5 : 0) },
 ];
 
+export const HELP = ['shield', 'magnet', 'double'];
+
 export class Track {
   constructor({ seed = 1, from = 0, endless = false, tutorial = false } = {}) {
     this.r = rng(seed);
@@ -54,18 +56,23 @@ export class Track {
     if (this.done) return null;
     const ci = this.chapter;
     const c = CHAPTERS[ci];
-    const last = !c;
-    const len = last ? 92 : c.lengths[this.piece];
+    const portal = this.piece >= c.lengths.length;
+    const last = portal && ci === CHAPTERS.length - 1 && !this.endless;
+    const len = portal ? c.door : c.lengths[this.piece];
     const seg = {
       id: this.id, ci, piece: this.piece, len, heading: this.heading, ox: this.x, oz: this.z,
-      gate: this.piece === 0, last, turn: 0, obstacles: [], gaps: [], coins: [], items: [], path: [],
-      speed: last ? FINALE.speed : this.speedOf(ci),
+      gate: this.piece === 0, portal, last, turn: 0, obstacles: [], gaps: [], coins: [], items: [], path: [],
+      speed: this.speedOf(ci),
     };
     this.id += 1;
 
-    if (last) {
-      this.done = true;
-      for (let d = 12; d < 74; d += 1.7) for (const l of [-1, 0, 1]) seg.coins.push({ d, x: l * LANE, y: 0.9 + Math.sin(d * 0.25 + l) * 0.25 });
+    // A straight run to a door. Behind it another world begins, far away from this one.
+    if (portal) {
+      this.done = last;
+      for (let d = 12; d < len - 18; d += 1.7) for (const l of [-1, 0, 1]) seg.coins.push({ d, x: l * LANE, y: 0.9 });
+      this.lane = 0;
+      this.x += 1200;
+      this.step();
       return seg;
     }
 
@@ -78,17 +85,21 @@ export class Track {
     this.z += -Math.cos(a) * len;
     this.heading -= seg.turn;
 
-    this.piece += 1;
-    if (this.piece >= c.lengths.length) {
-      this.piece = 0;
-      this.chapter += 1;
-      if (this.endless && this.chapter >= CHAPTERS.length) { this.chapter = 0; this.lap += 1; }
-    }
+    this.step();
     return seg;
   }
 
-  pick(k) {
-    const list = ROWS.filter((o) => o.p !== this.lastRow);
+  step() {
+    const c = CHAPTERS[this.chapter];
+    this.piece += 1;
+    if (this.piece < c.lengths.length + (c.door ? 1 : 0)) return;
+    this.piece = 0;
+    this.chapter += 1;
+    if (this.endless && this.chapter >= CHAPTERS.length) { this.chapter = 0; this.lap += 1; }
+  }
+
+  pick(k, solid) {
+    const list = ROWS.filter((o) => o.p !== this.lastRow && !(solid && o.p === 'GGG'));
     const total = list.reduce((n, o) => n + o.w(k), 0);
     let v = this.r() * total;
     for (const o of list) { v -= o.w(k); if (v <= 0) { this.lastRow = o.p; return o.p; } }
@@ -97,14 +108,14 @@ export class Track {
 
   fill(seg, c) {
     const k = this.endless ? Math.min(1, 0.6 + this.lap * 0.2) : c.hard;
-    const step = Math.max(15, seg.speed * (1.28 - k * 0.2));
+    const step = Math.max(15, seg.speed * (1.28 - k * 0.2) * (c.phys?.room || 1));
     const rows = [];
     if (this.tutorial && seg.id === 0) {
       rows.push([30, 'LLL', 'jump'], [52, 'HHH', 'slide'], [74, '.BB', 'side']);
     } else {
       let d = seg.gate ? 30 : 19;
       if (seg.id === 0) d = 32;
-      for (; d < seg.len - 17; d += step * (0.92 + this.r() * 0.3)) rows.push([d, this.pick(k)]);
+      for (; d < seg.len - 17; d += step * (0.92 + this.r() * 0.3)) rows.push([d, this.pick(k, c.solid)]);
     }
 
     let from = seg.gate ? 16 : 9;
@@ -147,6 +158,8 @@ export class Track {
       if (i === 0 && c.ai === seg.piece && (this.endless ? this.r() < 0.7 : c.skills[seg.piece])) {
         seg.items.push({ kind: 'ai', d: d + step * 0.6, x: lane * LANE, y: 1.35 });
       }
+      // Now and then a helping hand: a shield, a magnet, or double coins.
+      if (i === 2 && this.r() < 0.55) seg.items.push({ kind: HELP[Math.floor(this.r() * HELP.length)], d: d + 4.2, x: lane * LANE, y: 1.35 });
     });
     this.lane = lane;
   }

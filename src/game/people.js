@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { breathe, FILES } from './mats.js';
+import { Kit } from './kit.js';
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const files = new Map();
@@ -14,10 +15,11 @@ const fetchModel = (name) => {
 const R = Math.PI / 180;
 const X = new THREE.Vector3(1, 0, 0);
 const Z = new THREE.Vector3(0, 0, 1);
+const UP = new THREE.Vector3(0, 1, 0);
 
 function finish(m, { face = false } = {}) {
   const n = breathe(new THREE.MeshStandardMaterial({
-    map: m.map, normalMap: m.normalMap, roughness: face ? 0.58 : 0.86, metalness: 0, alphaTest: m.alphaTest, side: m.side, name: m.name,
+    map: m.map, normalMap: m.normalMap, ...(m.emissiveMap ? { emissiveMap: m.emissiveMap, emissive: '#ffffff', emissiveIntensity: 2.6 } : {}), roughness: face ? 0.58 : 0.86, metalness: 0, alphaTest: m.alphaTest, side: m.side, name: m.name,
   }));
   if (/hair|opac/.test(m.name)) { n.alphaTest = 0.4; n.side = THREE.DoubleSide; n.roughness = 0.62; }
   if (n.map) n.map.anisotropy = 4;
@@ -33,6 +35,7 @@ const NAMES = [
   'nod', 'look', // head
   'hipL', 'hipR', 'outL', 'outR', 'kneeL', 'kneeR', 'footL', 'footR', 'toeL', 'toeR',
   'armL', 'armR', 'wideL', 'wideR', 'elbL', 'elbR', 'inL', 'inR',
+  'spin', // around the body's own length
 ];
 const I = Object.fromEntries(NAMES.map((n, i) => [n, i]));
 const pose = (o = {}) => { const a = new Float32Array(NAMES.length); for (const k of Object.keys(o)) a[I[k]] = o[k]; return a; };
@@ -85,6 +88,37 @@ function sprint(t, out, k = 1) {
   return out;
 }
 
+// In space: long slow strides that hardly touch the deck, arms out for balance.
+function drift(t, out, k) {
+  sprint(t, out, k * 0.72);
+  for (const s of ['L', 'R']) { out[I[`wide${s}`]] += 26; out[I[`elb${s}`]] -= 34; out[I[`knee${s}`]] *= 0.82; out[I[`out${s}`]] = 4; }
+  out[I.pitch] = 11;
+  out[I.bend] = 6;
+  out[I.y] = 0.2 + 0.055 * Math.sin(TAU * t * 2);
+  return out;
+}
+
+// Front crawl: the arms go round one after the other, the legs flutter, the body rolls with the stroke.
+function crawl(t, out) {
+  const set = (n, v) => { out[I[n]] = v; };
+  for (const [s, ph] of [['L', t], ['R', t + 0.5]]) {
+    const a = ph - Math.floor(ph);
+    set(`arm${s}`, 180 - 360 * a);
+    set(`elb${s}`, 16 + 62 * Math.max(0, Math.sin(TAU * (a - 0.5))) + 26 * Math.max(0, Math.sin(TAU * a)));
+    set(`wide${s}`, 12); set(`in${s}`, 10);
+    const f = TAU * (t * 3 + (s === 'L' ? 0 : 0.5));
+    set(`hip${s}`, 3 + 21 * Math.sin(f)); set(`knee${s}`, 15 + 15 * Math.sin(f - 1.3)); set(`foot${s}`, -50 + 8 * Math.sin(f - 2)); set(`toe${s}`, -8); set(`out${s}`, 4);
+  }
+  set('pitch', 78); set('yaw', 0); set('roll', 0); set('spin', 24 * Math.sin(TAU * (t + 0.1))); set('twist', 0); set('side', 0);
+  set('bend', -7); set('nod', -52); set('look', 0);
+  set('y', -0.26 + 0.03 * Math.sin(TAU * t * 2)); set('z', -0.1);
+  return out;
+}
+const RISE = pose({ pitch: 48, bend: -14, nod: -34, y: -0.12, hipL: -8, hipR: -4, kneeL: 12, kneeR: 20, footL: -56, footR: -52, armL: 172, armR: 168, elbL: 8, elbR: 12, wideL: 6, wideR: 6 });
+const SINK = pose({ pitch: 98, bend: -4, nod: -58, y: -0.2, hipL: 6, hipR: -10, kneeL: 24, kneeR: 10, footL: -52, footR: -56, armL: 168, armR: 150, elbL: 14, elbR: 22, wideL: 10, wideR: 12 });
+const DIVE = pose({ pitch: 90, bend: -4, nod: -60, y: -0.58, hipL: 2, hipR: -4, kneeL: 12, kneeR: 20, footL: -56, footR: -52, armL: 174, armR: 174, elbL: 6, elbR: 6, wideL: -4, wideR: -4 });
+const HOVER = pose({ pitch: 16, bend: 12, nod: -14, y: 0.08, hipL: 52, kneeL: 78, footL: -20, hipR: 8, kneeR: 64, footR: -34, armL: -34, armR: -40, elbL: 26, elbR: 22, wideL: 42, wideR: 42 });
+
 const LEAP = pose({ pitch: 5, bend: 10, nod: -8, y: 0.06, hipL: 88, kneeL: 96, footL: -6, hipR: -26, kneeR: 58, footR: -34, armL: -46, elbL: 74, wideL: 26, armR: 104, elbR: 62, inR: 14, wideR: 14, yaw: -7, twist: 16 });
 const LAND = pose({ pitch: 9, bend: 15, nod: -14, y: 0.02, hipL: 58, kneeL: 34, footL: 8, hipR: 4, kneeR: 66, footR: -14, armL: 34, elbL: 58, wideL: 46, armR: 30, elbR: 58, wideR: 46 });
 const SLIDE = pose({ pitch: -54, bend: 14, nod: 30, y: -0.6, z: -0.12, hipL: 38, kneeL: 7, footL: -10, hipR: 62, kneeR: 106, outR: 12, footR: -8, armL: 62, elbL: 34, wideL: 30, armR: -20, elbR: 44, wideR: 38, side: 7, twist: -14, look: 10 });
@@ -134,6 +168,7 @@ class Body {
     const g = (n) => p[I[n]] * R;
     const { drop } = this;
     q0.setFromEuler(e0.set(g('pitch'), g('yaw'), g('roll'), 'YXZ'));
+    if (p[I.spin]) q0.multiply(q2.setFromAxisAngle(UP, g('spin')));
     this.turn('Bip01_Pelvis', q0, mix);
     const hp = this.rest.get(this.hips).p;
     v0.set(hp.x, hp.y + this.low + p[I.y], hp.z + p[I.z]);
@@ -184,6 +219,7 @@ const v0 = new THREE.Vector3();
 const pearl = breathe(new THREE.MeshStandardMaterial({ color: '#f3efe6', roughness: 0.35 }));
 const gold = breathe(new THREE.MeshStandardMaterial({ color: '#d9b26a', roughness: 0.28, metalness: 1 }));
 function jewels(root, bones, id) {
+  if (id === 'space' || id === 'future') return; // under the sleeves
   root.updateMatrixWorld(true);
   for (const s of ['L', 'R']) {
     const a = bones[`Bip01_${s}_Forearm`];
@@ -206,6 +242,98 @@ function jewels(root, bones, id) {
 }
 
 const headless = (scene) => { const out = []; scene.traverse((o) => { if (o.isSkinnedMesh) out.push(o); }); return out; };
+
+/* What goes over the clothes: helmet and pack in space, mask, tank and fins under water, light lines in the city. */
+const bubble = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: 'varying vec3 n, e; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.); n = normalize(normalMatrix * normal); e = normalize(-p.xyz); gl_Position = projectionMatrix * p; }',
+  fragmentShader: 'varying vec3 n, e; void main(){ float r = pow(1. - abs(dot(normalize(n), normalize(e))), 2.4); vec3 h = normalize(vec3(-.45, .75, .5)); float s = pow(max(dot(reflect(-normalize(e), normalize(n)), h), 0.), 60.); gl_FragColor = vec4(vec3(.62, .82, 1.) * r * .75 + vec3(1.) * s * 1.6, 1.); }',
+});
+function hang(root, bone, meshes) {
+  for (const m of meshes) { m.castShadow = true; root.add(m); m.updateMatrixWorld(true); bone.attach(m); m.frustumCulled = false; }
+}
+function gear(root, bones, id) {
+  root.updateMatrixWorld(true);
+  const head = bones.Bip01_Head;
+  const back = bones.Bip01_Spine2;
+  if (id === 'space') {
+    const h = new Kit();
+    h.shape('gloss', new THREE.TorusGeometry(0.152, 0.03, 10, 36), 0, 1.492, 0.012, { rx: Math.PI / 2 - 0.12, c: '#e9e8e4' });
+    h.shape('metal', new THREE.TorusGeometry(0.163, 0.012, 8, 36), 0, 1.52, 0.012, { rx: Math.PI / 2 - 0.12, c: '#f0641e' });
+    for (const s of [-1, 1]) { h.cyl('gloss', s * 0.196, 1.69, 0.0, 0.045, 0.03, { rz: Math.PI / 2, c: '#e9e8e4', n: 18 }); h.box('glow', s * 0.2, 1.745, 0.05, 0.03, 0.03, 0.05, { c: '#dff0ff', glow: 5, b: 0.008 }); }
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(0.2, 36, 26), bubble);
+    glass.position.set(0, 1.685, 0.022);
+    glass.scale.set(1, 1.04, 1.06);
+    glass.renderOrder = 6;
+    hang(root, head, [...h.meshes(), glass]);
+    glass.castShadow = false;
+    const b = new Kit();
+    b.box('paint', 0, 1.27, -0.27, 0.42, 0.56, 0.2, { c: '#f1f0ec', b: 0.05 });
+    b.box('paint', 0, 1.6, -0.25, 0.3, 0.09, 0.13, { c: '#c9ccd0', b: 0.03 });
+    b.box('paint', 0, 1.27, -0.375, 0.26, 0.34, 0.03, { c: '#34383e', b: 0.012 });
+    b.box('glow', 0, 1.39, -0.394, 0.18, 0.03, 0.006, { c: '#ffb400', glow: 5, b: 0 });
+    for (const [x, c] of [[-0.06, '#49e08a'], [0, '#49e08a'], [0.06, '#ff4a36']]) b.box('glow', x, 1.32, -0.394, 0.028, 0.028, 0.006, { c, glow: 5, b: 0 });
+    for (const s of [-1, 1]) {
+      b.cyl('gloss', s * 0.17, 1.02, -0.29, 0.05, 0.1, { c: '#f0641e', top: 0.036, n: 16 });
+      b.cyl('metal', s * 0.17, 0.955, -0.29, 0.055, 0.05, { c: '#33373c', top: 0.038, n: 16 });
+      b.tube('rubber', [[s * 0.16, 1.5, -0.26], [s * 0.24, 1.56, -0.1], [s * 0.18, 1.46, 0.1], [s * 0.1, 1.36, 0.15]], 0.016, { c: s < 0 ? '#c5261b' : '#2b62b8', n: 8, steps: 18 });
+    }
+    hang(root, back, b.meshes());
+  }
+  if (id === 'sea') {
+    const h = new Kit();
+    h.shape('rubber', new THREE.TorusGeometry(0.066, 0.013, 10, 30), 0, 1.693, 0.118, { s: [1.12, 0.62, 1.5], c: '#ffbe14' });
+    h.shape('rubber', new THREE.TorusGeometry(0.1, 0.009, 6, 34), 0, 1.7, 0.025, { rx: Math.PI / 2 - 0.05, s: [0.9, 1.1, 2.2], c: '#15171a' });
+    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.068, 24, 14), bubble);
+    lens.position.set(0, 1.693, 0.112);
+    lens.scale.set(1.1, 0.6, 0.42);
+    lens.renderOrder = 6;
+    hang(root, head, [...h.meshes(), lens]);
+    const b = new Kit();
+    b.cyl('gloss', 0, 1.24, -0.215, 0.088, 0.46, { c: '#ffbe14', n: 24 });
+    b.ball('gloss', 0, 1.47, -0.215, 0.088, 0.06, 0.088, { c: '#ffbe14', n: 20 });
+    b.ball('gloss', 0, 1.01, -0.215, 0.09, 0.05, 0.09, { c: '#17191c', n: 20 });
+    b.cyl('chrome', 0, 1.545, -0.215, 0.022, 0.07, { c: '#cfd6da', n: 12 });
+    b.box('chrome', 0, 1.575, -0.215, 0.11, 0.03, 0.04, { c: '#cfd6da', b: 0.01 });
+    b.box('paint', 0, 1.24, -0.15, 0.27, 0.36, 0.05, { c: '#1a1c20', b: 0.02 });
+    for (const y of [1.12, 1.36]) b.shape('rubber', new THREE.TorusGeometry(0.093, 0.009, 6, 26), 0, y, -0.215, { rx: Math.PI / 2, c: '#15171a' });
+    b.tube('rubber', [[0.04, 1.57, -0.21], [0.2, 1.58, -0.1], [0.2, 1.5, 0.08], [0.08, 1.42, 0.15]], 0.011, { c: '#15171a', n: 7, steps: 18 });
+    b.box('gloss', 0.075, 1.405, 0.155, 0.05, 0.05, 0.04, { c: '#ffbe14', b: 0.015 });
+    b.shape('rubber', new THREE.TorusGeometry(0.077, 0.014, 8, 28), 0, 1.525, -0.008, { rx: Math.PI / 2 - 0.2, c: '#15171a' });
+    hang(root, back, b.meshes());
+    for (const [s, k] of [['L', 1], ['R', -1]]) {
+      const f = new Kit();
+      f.box('gloss', k * 0.137, 0.035, 0.09, 0.115, 0.075, 0.2, { c: '#17191c', b: 0.03, ry: k * 0.16 });
+      f.box('gloss', k * 0.178, 0.028, 0.33, 0.21, 0.02, 0.38, { c: '#ffbe14', b: 0.008, ry: k * 0.16 });
+      for (const q of [-0.07, 0, 0.07]) f.box('gloss', k * 0.178 + q, 0.042, 0.33, 0.012, 0.012, 0.36, { c: '#d99c00', b: 0, ry: k * 0.16 });
+      hang(root, bones[`Bip01_${s}_Foot`], f.meshes());
+    }
+  }
+}
+
+/* Things from the wardrobe. They sit on the head in the clothes of every day; a helmet or a mask takes their place. */
+export const HATS = {
+  cap(k) {
+    const c = '#8d8565';
+    k.shape('canvas', new THREE.SphereGeometry(0.108, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), 0, 1.728, 0.018, { s: [0.93, 0.98, 1.12], rx: 0.1, c });
+    k.shape('canvas', new THREE.CylinderGeometry(0.105, 0.105, 0.03, 26, 1, true), 0, 1.722, 0.018, { s: [0.95, 1, 1.13], rx: 0.1, c });
+    const brim = new THREE.CylinderGeometry(0.098, 0.105, 0.011, 24, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+    k.shape('canvas', brim, 0, 1.715, 0.085, { s: [0.95, 1, 1.18], rx: 0.2, c: '#7d7658' });
+    k.ball('canvas', 0, 1.835, 0.01, 0.01, 0.006, 0.01, { c, n: 8 });
+  },
+  shades(k) {
+    for (const s of [-1, 1]) { k.box('gloss', s * 0.034, 1.69, 0.128, 0.054, 0.036, 0.012, { c: '#0a0a0c', b: 0.012, ry: s * 0.16 }); k.box('gloss', s * 0.068, 1.697, 0.066, 0.006, 0.01, 0.125, { c: '#141416', b: 0.002 }); }
+    k.box('gloss', 0, 1.697, 0.134, 0.022, 0.008, 0.008, { c: '#141416', b: 0.002 });
+  },
+  crown(k) {
+    k.shape('chrome', new THREE.CylinderGeometry(0.098, 0.092, 0.036, 30, 1, true), 0, 1.79, 0.012, { s: [0.95, 1, 1.1], c: '#ffc34a' });
+    for (let q = 0; q < 9; q += 1) { const a = (q / 9) * Math.PI * 2; k.cyl('chrome', Math.sin(a) * 0.092, 1.83, 0.012 + Math.cos(a) * 0.106, 0.016, 0.055, { top: 0.002, c: '#ffc34a', n: 6 }); k.ball('glow', Math.sin(a) * 0.092, 1.862, 0.012 + Math.cos(a) * 0.106, 0.007, 0.007, 0.007, { c: q % 3 ? '#ffffff' : '#ff3b30', glow: 3, n: 7 }); }
+  },
+  phones(k) {
+    k.shape('gloss', new THREE.TorusGeometry(0.104, 0.011, 8, 28, Math.PI), 0, 1.71, 0.004, { s: [0.92, 1.18, 1], c: '#1b1d21' });
+    for (const s of [-1, 1]) { k.cyl('gloss', s * 0.094, 1.68, 0.004, 0.036, 0.034, { rz: Math.PI / 2, c: '#ffbe14', n: 20 }); k.cyl('rubber', s * 0.08, 1.68, 0.004, 0.038, 0.02, { rz: Math.PI / 2, c: '#1b1d21', n: 20 }); }
+  },
+};
 
 export class Runner {
   constructor() {
@@ -239,22 +367,33 @@ export class Runner {
         this.trim(m);
       }
       jewels(root, bones, id);
+      gear(root, bones, id);
       const body = new Body(root);
       body.settle();
       const mixer = new THREE.AnimationMixer(root);
       const clip = (n) => { const a = mixer.clipAction(moves.animations.find((c) => c.name === n)); a.play(); a.weight = 0; return a; };
+      const top = new Map();
+      const plain = id !== 'space' && id !== 'sea';
+      for (const h of Object.keys(HATS)) if (plain) { const k = new Kit(); HATS[h](k); const g2 = new THREE.Group(); k.meshes().forEach((m) => { m.frustumCulled = false; g2.add(m); }); root.add(g2); g2.updateMatrixWorld(true); bones.Bip01_Head.attach(g2); g2.visible = false; top.set(h, g2); }
       const idle = clip('idle');
       const wave = clip('wave');
       idle.weight = 1;
       mixer.setTime(0.01);
-      return { root, body, mixer, idle, wave, t: 0 };
+      return { root, body, mixer, idle, wave, top, t: 0 };
     })();
     this.looks.set(id, job);
     job.catch(() => this.looks.delete(id));
     return job;
   }
 
-  trim(m) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; }
+  // What he wears on his head: a key of HATS, or nothing.
+  hat(name = this.cap) { this.cap = name; for (const [k, g] of this.wear?.top || []) g.visible = k === name; }
+
+  trim(m) {
+    if (this.spirit) { m.material.transparent = true; m.material.opacity = 0.42; m.material.color.set('#9fd6ff'); m.material.emissive?.set('#2a6ea8'); m.material.emissiveIntensity = 0.7; m.renderOrder = 7; m.castShadow = false; m.frustumCulled = false; return; }
+    m.castShadow = true; m.receiveShadow = true;
+    m.frustumCulled = false;
+  }
 
   async dress(id) {
     this.want = id;
@@ -263,10 +402,11 @@ export class Runner {
     if (this.wear && this.wear !== look) { this.turn.remove(this.wear.root); this.wear.root.traverse((o) => { if (o.material && /body/.test(o.material.name)) { o.material.map?.dispose(); o.material.normalMap?.dispose(); } }); }
     this.wear = look;
     this.turn.add(look.root);
+    this.hat();
     this.animate(0, this.last || { speed: 0, y: 0, vy: 0, slide: 0, lean: 0, state: 'run', t: 0, menu: true });
   }
 
-  // s: { speed, y, vy, slide, lean, state, hurt, menu }
+  // s: { speed, y, vy, slide, lean, state, hurt, menu, style: run | drift | swim }
   animate(dt, s) {
     this.last = s;
     if (!this.wear) return;
@@ -294,9 +434,11 @@ export class Runner {
       mixer.update(dt);
     }
     if (w.run > 0.001) {
-      this.phase += dt * (down ? 0 : 1.45 + Math.min(s.speed, 24) * 0.062);
+      const swim = s.style === 'swim';
+      const space = s.style === 'drift';
+      this.phase += dt * (down ? 0 : swim ? 0.72 + s.speed * 0.022 : (1.45 + Math.min(s.speed, 24) * 0.062) * (space ? 0.62 : 1));
       const k = Math.min(1, Math.max(0.35, s.speed / 12));
-      sprint(this.phase, this.stride, k);
+      if (swim) crawl(this.phase, this.stride); else if (space) drift(this.phase, this.stride, k); else sprint(this.phase, this.stride, k);
       p.set(this.stride);
       if (w.cheer > 0.01) for (const n of Object.keys(CHEER)) p[I[n]] += (CHEER[n] - p[I[n]]) * w.cheer;
       if (w.hurt > 0.01) {
@@ -304,8 +446,9 @@ export class Runner {
         p[I.bend] += 20 * w.hurt; p[I.nod] -= 14 * w.hurt; p[I.side] += 12 * q; p[I.armL] += 40 * w.hurt; p[I.armR] += 22 * w.hurt; p[I.wideL] += 40 * w.hurt; p[I.wideR] += 46 * w.hurt; p[I.elbL] -= 34 * w.hurt; p[I.elbR] -= 40 * w.hurt;
       }
       const fallen = Math.min(1, Math.max(0, 0.5 - (s.vy || 0) / 16));
-      for (let i = 0; i < p.length; i += 1) p[i] += (LEAP[i] + (LAND[i] - LEAP[i]) * fallen - p[i]) * w.air;
-      for (const [k2, q] of [['slide', SLIDE], ['fall', FALL], ['crash', CRASH]]) if (w[k2] > 0.001) for (let i = 0; i < p.length; i += 1) p[i] += (q[i] - p[i]) * w[k2];
+      const [up, dn, low] = swim ? [RISE, SINK, DIVE] : space ? [HOVER, LAND, SLIDE] : [LEAP, LAND, SLIDE];
+      for (let i = 0; i < p.length; i += 1) p[i] += (up[i] + (dn[i] - up[i]) * fallen - p[i]) * w.air;
+      for (const [k2, q] of [['slide', low], ['fall', FALL], ['crash', CRASH]]) if (w[k2] > 0.001) for (let i = 0; i < p.length; i += 1) p[i] += (q[i] - p[i]) * w[k2];
       if (s.state === 'fell') { p[I.armL] = 150; p[I.armR] = 140 + 20 * Math.sin(s.t * 20); p[I.wideL] = 30; p[I.wideR] = 36; }
       const l = this.lean;
       p[I.roll] -= l * 13; p[I.side] += l * 5; p[I.yaw] -= l * 11; p[I.look] += l * 6;

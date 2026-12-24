@@ -10,6 +10,8 @@ export const readCode = (v) => { const s = String(v || '').toUpperCase().replace
 
 const HERE = 4500; // heard from in this time: looking at the game now
 const KNOWN = 150000; // heard from in this time: still counts as being in the room
+export const SAYS = ['יאללה!', 'כל הכבוד', 'חחחח', 'תיזהרו'];
+const GAME = 2; // the rules of the road; a page opened long ago has another number
 const LOST = 14000; // silent for this long in a race: out of it
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo);
 const STATES = ['run', 'caught', 'fell', 'wall', 'win'];
@@ -18,7 +20,7 @@ const pack = (r) => [r.seg.id, +r.d.toFixed(2), +r.x.toFixed(2), +r.y.toFixed(2)
 const unpack = (a) => (Array.isArray(a) && a.length === 9 ? { seg: Math.round(num(a[0], 0, 400)), d: num(a[1], -10, 400), x: num(a[2], -4, 4), y: num(a[3], 0, 4), slide: a[4] === 1, state: STATES[num(Math.round(a[5]), 0, 4)], progress: num(a[6], 0, 5), speed: num(a[7], 0, 40), vy: num(a[8], -1, 1) * 8 } : null);
 
 export class Room {
-  // on: { change, go(seed, wait), moves, closed(why) }
+  // on: { change, go(seed, wait), moves, closed(why), says(who, what) }
   constructor(on) { this.on = on; this.folk = new Map(); this.round = 0; this.race = null; this.wins = 0; this.open = true; }
 
   // me: what this browser tab already was in the room, if it had to load again
@@ -38,6 +40,7 @@ export class Room {
       }, 100);
     });
     this.hello();
+    this.said = 0;
     this.beat = setInterval(() => this.pulse(), 1000);
     this.wakeUp = () => { if (!document.hidden) { this.bus.wake(); this.pulse(); } };
     document.addEventListener('visibilitychange', this.wakeUp);
@@ -46,7 +49,7 @@ export class Room {
     if (this.place() >= this.size) throw new Error('full');
   }
 
-  hello() { this.bus.say('h', { n: this.name, s: this.since, w: this.wins, r: this.round, p: this.racing ? 1 : 0, e: this.race?.ends[this.id] ?? null }); }
+  hello() { this.bus.say('h', { v: GAME, n: this.name, s: this.since, w: this.wins, r: this.round, p: this.racing ? 1 : 0, e: this.race?.ends[this.id] ?? null }); }
 
   hear(kind, from, note, age = 0) {
     const now = Date.now() - age * 1000;
@@ -54,9 +57,9 @@ export class Room {
     if (kind === 'h') {
       const old = this.folk.get(from);
       if (!old && this.folk.size > 12) return;
-      const p = { name: cleanName(note.n) || 'שחקן', since: num(note.s, 0, 9e15), wins: num(note.w, 0, 999), round: num(note.r, 0, 9999), busy: note.p === 1, at: now };
+      const p = { name: cleanName(note.n) || 'שחקן', since: num(note.s, 0, 9e15), wins: num(note.w, 0, 999), round: num(note.r, 0, 9999), busy: note.p === 1, old: note.v !== GAME, at: now };
       this.folk.set(from, p);
-      if (this.race && p.round === this.race.r && Number.isFinite(note.e)) this.took(from, note.e);
+      if (this.race && p.round === this.race.r && Array.isArray(note.e)) this.took(from, note.e);
       if (!age && (!old || old.gone)) this.hello(); // so that a newcomer hears of us at once
       this.on.change();
       return;
@@ -66,8 +69,9 @@ export class Room {
     if (note.t === 'at' && this.race && note.r === this.race.r) {
       const i = this.race.m.indexOf(from);
       const s = unpack(note.s);
-      if (i >= 0 && s && !(note.q < (p?.q || 0))) { if (p) p.q = note.q; this.on.moves({ [i]: s }); }
-    } else if (note.t === 'end' && this.race && note.r === this.race.r) this.took(from, note.time);
+      if (i >= 0 && s && !(note.q < (p?.q || 0))) { if (p) p.q = note.q; (this.race.far ??= {})[i] = s.progress; this.on.moves({ [i]: s }); }
+    } else if (note.t === 'end' && this.race && note.r === this.race.r) this.took(from, note.e);
+    else if (note.t === 'say' && p && SAYS[note.i] && now - (p.said || 0) > 700) { p.said = now; this.on.says({ name: p.name, i: this.players.find((q) => q.id === from)?.i ?? 0 }, SAYS[note.i]); }
     else if (note.t === 'go') this.heardGo(from, note);
   }
 
@@ -92,6 +96,9 @@ export class Room {
   }
 
   get me() { return this.race ? this.race.m.indexOf(this.id) : this.place(); }
+
+  // Somebody here still has the game of last time open.
+  get old() { return [...this.folk.values()].find((p) => p.old && !p.gone && Date.now() - p.at < HERE)?.name || ''; }
 
   get racing() { return !!this.race && !this.race.done; }
 
@@ -148,31 +155,38 @@ export class Room {
   // Ten times a second: where I am.
   at(run) { if (this.racing) this.bus.say('m', { t: 'at', r: this.race.r, s: pack(run) }); }
 
-  end(time) {
+  // time: seconds at the last door, or null for somebody who was caught on the way; far: how much of the road
+  end(time, far) {
     if (!this.race) return;
-    this.took(this.id, time);
-    this.bus.say('m', { t: 'end', r: this.race.r, time });
+    const e = [time, +far.toFixed(4)];
+    this.took(this.id, e);
+    this.bus.say('m', { t: 'end', r: this.race.r, e });
     this.hello();
   }
 
-  took(id, time) {
+  took(id, e) {
     const { race } = this;
-    if (race.done || !race.m.includes(id) || race.ends[id] !== undefined || !Number.isFinite(time)) return;
-    race.ends[id] = num(time, 60, 3600);
-    race.first ??= performance.now();
+    if (race.done || !race.m.includes(id) || race.ends[id] !== undefined || !Array.isArray(e) || !Number.isFinite(e[1])) return;
+    const time = Number.isFinite(e[0]) ? num(e[0], 100, 3600) : null;
+    race.ends[id] = [time, time === null ? num(e[1], 0, 4) : 4];
+    if (time !== null) race.first ??= performance.now();
     this.settle();
   }
+
+  // One word to everybody.
+  say(i) { const now = Date.now(); if (!SAYS[i] || now - this.said < 900) return; this.said = now; this.bus.say('m', { t: 'say', i }); this.on.says({ name: this.name, i: Math.max(0, this.me), mine: true }, SAYS[i]); }
 
   settle() {
     const { race } = this;
     if (!race || race.done) return;
     const now = Date.now();
     const out = (id) => id !== this.id && race.ends[id] === undefined && (() => { const p = this.folk.get(id); return !p || p.gone || now - p.at > LOST; })();
-    const order = race.m.map((id, i) => ({ i, id, time: race.ends[id] ?? null })).sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || a.i - b.i);
-    race.table = order.filter((x) => x.time !== null);
+    // First those who made it, by time; then the rest, by how far they got.
+    const order = race.m.map((id, i) => ({ i, id, time: race.ends[id]?.[0] ?? null, far: race.ends[id]?.[1] ?? this.far(i), in: race.ends[id] !== undefined, left: out(id) })).sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || b.far - a.far || a.i - b.i);
+    race.table = order.filter((x) => x.in);
     if (!race.table.length) return;
-    // Everyone is in, or has left, or a minute and a half has passed since the first came in.
-    if (race.m.every((id) => race.ends[id] !== undefined || out(id)) || performance.now() - race.first > 90000) {
+    // Everyone is done, or has left, or two and a half minutes have passed since the first came in.
+    if (race.m.every((id) => race.ends[id] !== undefined || out(id)) || (race.first && performance.now() - race.first > 150000)) {
       race.done = true;
       race.table = order;
       if (order[0].id === this.id) this.wins += 1;
@@ -180,6 +194,9 @@ export class Room {
     }
     this.on.change();
   }
+
+  // How far somebody was when last heard of.
+  far(i) { return this.race.far?.[i] || 0; }
 
   close() {
     if (!this.open) return;

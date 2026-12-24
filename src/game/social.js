@@ -1,24 +1,32 @@
 // The screens around the run: the table of scores, writing a name, and the race room.
 import { cleanName } from './names.js';
-import { Room, newCode, readCode } from './room.js';
+import { Room, SAYS, newCode, readCode } from './room.js';
+import { CHAPTERS, RULES, STAGES, stageOf } from './story.js';
 
 const $ = (s) => document.querySelector(s);
-const PLACES = ['תיכון', 'צה״ל', 'אורט', 'Matrix', 'קלי'];
+// How far somebody got, in a word or two.
+const reached = (c) => (c === 5 ? 'סיים שלב 1' : c > 5 ? `עד ${STAGES[stageOf(c)].title}` : `עד ${CHAPTERS[c]?.short || ''}`);
 export const COLOURS = ['#ffc21a', '#4aa8ff', '#ff6a4d', '#56d68c'];
 export const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
 export class Social {
-  // game: { saved, save, state(), race(seed), leave(), rivals(list) }
+  // game: { saved, save, race(seed), leave(), rivals(list), watch(), said(who, what), won() }
   constructor(game) {
     this.game = game;
     if (!game.saved.id) { game.saved.id = crypto.randomUUID?.() || String(Math.random()).slice(2); game.save(); }
     $('#table').addEventListener('click', () => this.openBoard());
+    $('#b-all').addEventListener('click', () => this.openBoard());
+    $('#b-day').addEventListener('click', () => this.openBoard(null, true));
     document.querySelectorAll('.shut').forEach((b) => b.addEventListener('click', () => this.shut()));
     document.querySelectorAll('form.name').forEach((f) => f.addEventListener('submit', (e) => { e.preventDefault(); this.submit(f); }));
-    document.querySelectorAll('.see').forEach((b) => b.addEventListener('click', () => this.openBoard()));
+    document.querySelectorAll('.see').forEach((b) => b.addEventListener('click', () => this.openBoard(null, !!this.day)));
     $('#friends').addEventListener('click', () => this.openRoom());
     $('#r-new').addEventListener('submit', (e) => { e.preventDefault(); this.create(); });
+    $('#r-have').addEventListener('click', () => { this.step('r-join'); $('#r-no').textContent = ''; $('#r-key').focus({ preventScroll: true }); });
+    $('#r-back').addEventListener('click', () => this.openRoom());
+    $('#r-join').addEventListener('submit', (e) => { e.preventDefault(); const code = readCode($('#r-key').value); if (!code) { $('#r-no').textContent = 'קוד חדר הוא ספרה וחמש אותיות, למשל 2ABCDE.'; return; } this.code = code; this.openRoom(); });
+    document.querySelectorAll('.says').forEach((box) => box.replaceChildren(...SAYS.map((t, i) => { const b = el('button', '', t); b.type = 'button'; b.addEventListener('click', () => this.room?.say(i)); return b; })));
     $('#r-start').addEventListener('click', () => this.room?.start());
     $('#r-share').addEventListener('click', () => this.invite());
     $('#r-again').addEventListener('click', () => this.room?.start());
@@ -28,40 +36,46 @@ export class Social {
     this.code = readCode(new URLSearchParams(location.search).get('room'));
   }
 
-  shut() { $('#board').hidden = true; if (!$('#room').hidden) { this.leave(); } this.back?.focus?.(); }
+  shut() { if (!$('#board').hidden) $('#board').hidden = true; else if (!$('#room').hidden) this.leave(); this.back?.focus?.(); }
 
   /* ---- scores ---- */
-  async openBoard(mine) {
-    this.back = document.activeElement;
+  async openBoard(mine, day = false) {
+    if ($('#board').hidden) this.back = document.activeElement;
     $('#board').hidden = false;
+    $('#b-all').setAttribute('aria-pressed', String(!day));
+    $('#b-day').setAttribute('aria-pressed', String(day));
+    const turn = (this.turn = {});
     $('#board .shut').focus({ preventScroll: true });
     if (mine) { this.fill(mine.list, mine); return; }
     const list = $('#board ol');
     list.replaceChildren(el('li', 'note', 'טוען...'));
     try {
-      const r = await fetch('/api/scores');
+      const r = await fetch(day ? '/api/scores?day=1' : '/api/scores');
       const d = await r.json();
+      if (this.turn !== turn) return;
       if (!r.ok) throw new Error(d.error);
-      this.fill(d.list, d);
-    } catch { list.replaceChildren(el('li', 'note', 'הטבלה לא זמינה כרגע. נסו שוב בעוד רגע.')); }
+      this.fill(d.list, { ...d, day });
+    } catch { if (this.turn === turn) list.replaceChildren(el('li', 'note', 'הטבלה לא זמינה כרגע. נסו שוב בעוד רגע.')); }
   }
 
   fill(rows, more = {}) {
     const list = $('#board ol');
-    if (!rows?.length) { list.replaceChildren(el('li', 'note', 'עוד אין כאן אף אחד. הריצה הראשונה שלכם פותחת את הטבלה.')); $('#b-sum').textContent = ''; return; }
+    if (!rows?.length) { list.replaceChildren(el('li', 'note', more.day ? 'עוד אף אחד לא רץ היום. מי שיהיה ראשון, כולם ירוצו מול הרוח שלו.' : 'עוד אין כאן אף אחד. הריצה הראשונה שלכם פותחת את הטבלה.')); $('#b-sum').textContent = ''; return; }
     list.replaceChildren(...rows.map((r, i) => {
       const li = el('li', more.place === i + 1 ? 'me' : '');
-      li.append(el('b', '', String(i + 1)), el('span', 'who', r.n), el('small', '', r.w ? 'עד הסוף' : `עד ${PLACES[r.c] || ''}`), el('em', '', Number(r.s).toLocaleString('en-US')));
+      li.append(el('b', '', String(i + 1)), el('span', 'who', r.n), el('small', '', r.w ? 'סיים הכול' : reached(r.c)), el('em', '', Number(r.s).toLocaleString('en-US')));
       return li;
     }));
-    $('#b-sum').textContent = more.place > rows.length ? `אתם במקום ${more.place} מתוך ${more.all}.` : more.all > rows.length ? `${more.all} שחקנים בטבלה.` : '';
+    $('#b-sum').textContent = more.place > rows.length ? `אתם במקום ${more.place} מתוך ${more.all}.` : more.all > rows.length ? `${more.all} שחקנים בטבלה.` : more.day ? 'המסלול מתחלף בחצות.' : '';
     list.querySelector('.me')?.scrollIntoView({ block: 'nearest' });
   }
 
   // Shows the name box under a finished run. legs is everything the server needs to play it again.
-  offer(card, legs) {
+  offer(card, legs, { start = 0, day = '' } = {}) {
     const f = $(`${card} form.name`);
     this.legs = legs;
+    this.start = start;
+    this.day = day;
     f.hidden = !legs;
     f.classList.remove('done');
     f.querySelector('input').value = this.game.saved.name || '';
@@ -83,14 +97,14 @@ export class Social {
     button.textContent = 'שומר...';
     say.textContent = '';
     try {
-      const r = await fetch('/api/scores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, id: this.game.saved.id, legs: this.legs }) });
+      const r = await fetch('/api/scores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, id: this.game.saved.id, legs: this.legs, start: this.start, rules: RULES, ...(this.day ? { day: this.day } : {}) }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
       this.answer = d.score;
       button.textContent = 'נשמר';
       f.classList.add('done');
       say.textContent = d.better ? `מקום ${d.place} מתוך ${d.all}.` : `השיא שלכם נשאר ${d.best.toLocaleString('en-US')}, במקום ${d.place}.`;
-      this.openBoard(d);
+      this.openBoard(d, !!this.day);
     } catch (e) {
       button.disabled = false;
       button.textContent = 'לשמור בטבלה';
@@ -99,15 +113,16 @@ export class Social {
   }
 
   /* ---- room ---- */
-  step(name) { for (const s of ['r-new', 'r-wait', 'r-table']) $(`#${s}`).hidden = s !== name; }
+  step(name) { for (const s of ['r-new', 'r-join', 'r-wait', 'r-table']) $(`#${s}`).hidden = s !== name; }
 
   openRoom() {
     this.back = document.activeElement;
     $('#room').hidden = false;
     this.step('r-new');
     const joining = !!this.code;
-    $('#r-t').textContent = joining ? 'הזמינו אתכם למרוץ' : 'מרוץ עם חברים';
+    $('#r-t').textContent = joining ? 'הזמינו אתכם למרוץ' : 'משחק בקבוצה';
     $('#r-sizes').hidden = joining;
+    $('#r-have').hidden = joining;
     $('#r-go').textContent = joining ? 'נכנסים לחדר' : 'פותחים חדר';
     $('#r-go').disabled = false;
     $('#r-say').textContent = '';
@@ -124,7 +139,7 @@ export class Social {
     $('#r-go').textContent = 'מתחברים...';
     $('#r-say').textContent = '';
     const code = this.code || newCode($('#r-new input[name=size]:checked').value);
-    const room = new Room({ change: () => this.show(), go: (seed, wait) => this.go(seed, wait), moves: (m) => this.game.moves(m), closed: () => this.lost('החדר מלא.') });
+    const room = new Room({ change: () => this.show(), go: (seed, wait) => this.go(seed, wait), moves: (m) => this.game.moves(m), closed: () => this.lost('החדר מלא.'), says: (who, what) => this.game.said(who, what) });
     this.room = room;
     try {
       await room.enter(name, code, this.before(code));
@@ -176,7 +191,9 @@ export class Social {
     const all = room.players;
     this.game.rivals(all.filter((p) => p.i !== room.me && !p.fresh));
     if (room.racing && !this.game.finished()) return;
-    if (room.race?.done) this.game.halt();
+    if (room.race?.done) this.game.halt(room.race.table[0]?.id === room.id);
+    // Out of the race, or home first: the others can be watched until they are done as well.
+    else if (room.race && this.game.watch()) { $('#room').hidden = true; return; }
     const dot = (p) => { const i = el('i'); i.style.background = COLOURS[p.i]; return i; };
     const button = (id, on, off) => { $(id).hidden = !on; $(id).disabled = !!off; };
     if (room.race) {
@@ -188,7 +205,7 @@ export class Social {
       $('#r-rows').replaceChildren(...[...table, ...wait].map((r, n) => {
         const li = el('li', r.id === room.id ? 'me' : '');
         const w = all.find((p) => p.id === r.id)?.wins || 0;
-        li.append(el('b', '', r.time ? String(n + 1) : '·'), dot(r), el('span', 'who', names[r.i]), el('small', '', w ? (w === 1 ? 'ניצחון אחד' : `${w} ניצחונות`) : ''), el('em', '', r.time ? mmss(r.time) : done ? 'לא סיים' : 'עוד רץ'));
+        li.append(el('b', '', r.in ? String(n + 1) : '·'), dot(r), el('span', 'who', names[r.i]), el('small', '', w ? (w === 1 ? 'ניצחון אחד' : `${w} ניצחונות`) : ''), el('em', '', r.time ? mmss(r.time) : r.in ? `${Math.round(r.far * 25)}%` : done ? 'יצא' : 'עוד רץ'));
         return li;
       }));
       button('#r-again', done, room.ready.length < 2);
@@ -197,6 +214,7 @@ export class Social {
       return;
     }
     if ($('#r-wait').hidden) return;
+    const { old } = room;
     const here = room.ready.length;
     $('#r-t').textContent = all.length < room.size ? 'מחכים לחברים' : here < room.size ? 'כולם בחדר' : 'כולם כאן';
     $('#r-code').textContent = room.code;
@@ -208,7 +226,7 @@ export class Social {
       return li;
     }));
     button('#r-start', here > 1 && !room.late);
-    $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : room.late ? 'יש עכשיו מרוץ בחדר. תיכנסו לסיבוב הבא.' : here === room.size ? 'מתחילים מיד...' : all.length === room.size ? 'המרוץ יתחיל כשכולם יחזרו למסך.' : here > 1 ? 'אפשר להתחיל עכשיו, או לחכות שהחדר יתמלא.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.';
+    $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : old ? `אצל ${old} פתוחה גרסה ישנה של המשחק. צריך לרענן שם את הדף.` : room.late ? 'יש עכשיו מרוץ בחדר. תיכנסו לסיבוב הבא.' : here === room.size ? 'מתחילים מיד...' : all.length === room.size ? 'המרוץ יתחיל כשכולם יחזרו למסך.' : here > 1 ? 'אפשר להתחיל עכשיו, או לחכות שהחדר יתמלא.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.';
   }
 
   go(seed, wait) { $('#room').hidden = true; $('#board').hidden = true; this.game.race(seed, wait); }

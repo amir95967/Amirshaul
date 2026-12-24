@@ -1,15 +1,15 @@
 // The rules of the run: moving, jumping, sliding, turning corners, getting caught.
-import { CHAPTERS } from './story.js';
+import { CHAPTERS, along, stageOf } from './story.js';
 import { LANE, HALF, Track } from './track.js';
 
-const GRAVITY = 40;
-const JUMP = 12.2;
-const SLIDE = 0.66;
+const EARTH = { g: 40, j: 12.2, slide: 0.66 };
 const CHASE = 7.5; // seconds the cables stay close after a stumble
-const AI_TIME = 6.5;
+export const AI_TIME = 6.5;
+export const HELP_TIME = 9; // the magnet and the double coins
 // The rules move in equal steps, so the same moves always give the same run, here and on the server.
 export const STEP = 1 / 120;
-export const FINISH = 1500; // for getting all the way
+export const FINISH = 2500; // for getting all the way
+export const STAGE = 1000; // for every door on the way
 export const FALL = 300; // for every time one had to get up again
 const MOVES = ['left', 'right', 'jump', 'slide'];
 export const moveOf = (i) => MOVES[i];
@@ -35,6 +35,14 @@ export class Run {
     this.near = 2.6;
     this.hurt = 0;
     this.ai = 0;
+    this.magnet = 0;
+    this.double = 0;
+    this.shield = false;
+    this.left = null; // the lane just left, and when
+    this.chain = 0; // close shaves in a row
+    this.jet = false;
+    this.extra = 0; // points from double coins
+    this.doors = 0;
     this.time = 0;
     this.dist = 0;
     this.coins = 0;
@@ -48,24 +56,26 @@ export class Run {
     this.log = [];
     const c = opts.carry;
     this.falls = c?.falls || 0;
-    if (c) { this.coins = c.coins; this.skills = [...c.skills]; this.dist = c.dist; this.time = c.time; }
+    if (c) { this.coins = c.coins; this.skills = [...c.skills]; this.dist = c.dist; this.time = c.time; this.extra = c.extra; this.doors = c.doors; }
     this.note();
   }
 
   // What is kept when starting again from this chapter.
-  note() { this.mark = { ci: this.ci, coins: this.coins, skills: [...this.skills], dist: this.dist }; }
+  note() { this.mark = { ci: this.ci, coins: this.coins, skills: [...this.skills], dist: this.dist, extra: this.extra, doors: this.doors }; }
 
   // Back on the feet at the same chapter.
   again() { return { from: this.mark.ci, carry: { ...this.mark, time: this.time, falls: this.falls + 1 } }; }
 
-  // In a race nobody is out: up again a little further on.
-  revive() {
-    const s = this.seg;
-    if (this.state === 'fell') { const g = s.gaps.find((q) => this.d > q.d0 - 1 && this.d < q.d1 + 1); if (g) this.d = g.d1 + 0.9; }
-    if (this.state === 'wall') { this.d = s.len - 11; this.x = this.lane * LANE; }
-    Object.assign(this, { state: 'run', y: 0, vy: 0, slide: 0, wantTurn: 0, buffer: null, speed: 3, near: 0, hurt: 1.8 });
-    this.falls += 1;
+  // Only to look on: brings the piece of road with this number under the camera. False when it is already behind.
+  follow(id) {
+    while (this.seg.id < id) { if (!this.segs[this.i + 1]) return false; this.advance(); }
+    while (this.seg.id > id) { if (!this.i) return false; this.i -= 1; }
+    return true;
   }
+
+  get phys() { return CHAPTERS[this.seg.ci].phys || EARTH; }
+
+  get stage() { return stageOf(this.seg.ci); }
 
   get seg() { return this.segs[this.i]; }
 
@@ -90,17 +100,17 @@ export class Run {
       const dir = what === 'left' ? -1 : 1;
       if (this.turnZone && dir === this.seg.turn) { this.wantTurn = dir; return; }
       const to = Math.max(-1, Math.min(1, this.lane + dir));
-      if (to !== this.lane) { this.lane = to; this.emit('lane', dir); }
+      if (to !== this.lane) { this.left = { lane: this.lane, n: this.n }; this.lane = to; this.emit('lane', dir); }
     } else if (what === 'jump') {
-      if (this.y <= 0) this.jump(); else if (this.vy < 0) this.buffer = { what, t: 0.18 };
+      if (this.y <= 0) this.jump(); else if (this.phys.jet && !this.jet) { this.jet = true; this.vy = this.phys.j * 0.82; this.emit('jet'); } else if (this.vy < 0) this.buffer = { what, t: 0.18 };
     } else if (what === 'slide') {
       if (this.y > 0) { this.vy = Math.min(this.vy, -17); this.buffer = { what, t: 0.4 }; } else this.duck();
     }
   }
 
-  jump() { this.vy = JUMP; this.y = 0.001; this.slide = 0; this.emit('jump'); }
+  jump() { this.vy = this.phys.j; this.y = 0.001; this.slide = 0; this.emit('jump'); }
 
-  duck() { this.slide = SLIDE; this.emit('slide'); }
+  duck() { this.slide = this.phys.slide; this.emit('slide'); }
 
   turn() {
     const s = this.seg;
@@ -110,21 +120,35 @@ export class Run {
     this.x = s.turn === -1 ? over : -over;
     this.lane = Math.max(-1, Math.min(1, Math.round(this.x / LANE)));
     this.wantTurn = 0;
+    this.advance('turn', s.turn);
+  }
+
+  advance(what, x) {
     this.i += 1;
-    this.emit('turn', s.turn);
+    if (what) this.emit(what, x);
     if (this.i > 2) { const old = this.segs.shift(); this.i -= 1; this.emit('drop', old); }
     this.more();
+  }
+
+  // Through the door into the next world.
+  warp() {
+    this.d -= this.seg.len;
+    this.doors += 1;
+    this.near = 0;
+    this.advance('portal', this.doors);
   }
 
   hit(o) {
     if (this.ai > 0) { o.gone = true; this.emit('smash', o); return; }
     if (this.hurt > 0) return;
+    if (this.shield) { this.shield = false; o.gone = true; this.hurt = 0.5; this.emit('blocked', o); return; }
     o.gone = true;
     this.combo = 0;
     if (this.near > 0) { this.end('caught', o); return; }
     this.near = CHASE;
     this.hurt = 1.1;
     this.speed *= 0.62;
+    this.chain = 0;
     this.emit('stumble', o);
   }
 
@@ -149,11 +173,12 @@ export class Run {
     this.vx = side / dt;
 
     if (this.y > 0 || this.vy > 0) {
-      this.vy -= GRAVITY * dt;
+      this.vy -= this.phys.g * dt;
       this.y += this.vy * dt;
       if (this.y <= 0) {
         this.y = 0;
         this.vy = 0;
+        this.jet = false;
         this.emit('land');
         if (this.buffer) { const w = this.buffer.what; this.buffer = null; if (w === 'jump') this.jump(); else this.duck(); }
       }
@@ -162,11 +187,23 @@ export class Run {
     this.slide = Math.max(0, this.slide - dt);
     this.hurt = Math.max(0, this.hurt - dt);
     this.near = Math.max(0, this.near - dt);
+    this.magnet = Math.max(0, this.magnet - dt);
+    this.double = Math.max(0, this.double - dt);
     if (this.ai > 0) { this.ai = Math.max(0, this.ai - dt); if (this.ai === 0) { this.hurt = 1; this.emit('aiEnd'); } }
 
     // Obstacles
     for (const o of s.obstacles) {
       if (o.gone) continue;
+      // Out of its way at the last moment: worth something.
+      if (!o.past && this.d > o.d) {
+        o.past = true;
+        if (this.left && this.n - this.left.n < 66 && o.lanes.includes(this.left.lane) && !o.lanes.includes(this.lane) && this.ai <= 0 && this.hurt <= 0) {
+          this.chain = Math.min(5, this.chain + 1);
+          this.extra += 25 * this.chain;
+          this.close = (this.close || 0) + 1;
+          this.emit('close', this.chain);
+        }
+      }
       const reach = o.type === 'B' ? 1 : 0.62;
       if (Math.abs(this.d - o.d) > reach) continue;
       if (!o.wide && Math.abs(this.x - o.x) > 1.2) continue;
@@ -182,12 +219,14 @@ export class Run {
     }
 
     // Pickups
-    const pull = this.ai > 0 ? 6 : 1.15;
+    const free = this.ai > 0 || this.magnet > 0;
+    const pull = free ? 6 : 1.15;
     for (const c of s.coins) {
       if (c.gone || c.d < this.d - 1.5 || c.d > this.d + pull) continue;
-      if (this.ai <= 0 && (Math.abs(c.x - this.x) > 1.15 || Math.abs(c.y - (this.y + (this.slide > 0 ? 0.5 : 0.9))) > 1.35)) continue;
+      if (!free && (Math.abs(c.x - this.x) > 1.15 || Math.abs(c.y - (this.y + (this.slide > 0 ? 0.5 : 0.9))) > 1.35)) continue;
       c.gone = true;
       this.coins += 1;
+      if (this.double > 0) this.extra += 10;
       this.combo += 1;
       this.emit('coin', c);
     }
@@ -195,7 +234,7 @@ export class Run {
       if (it.gone || Math.abs(it.d - this.d) > 1.2) continue;
       if (this.ai <= 0 && Math.abs(it.x - this.x) > 1.5) continue;
       it.gone = true;
-      if (it.kind === 'ai') { this.ai = AI_TIME; this.near = 0; } else if (!this.skills.includes(it.text)) this.skills.push(it.text);
+      if (it.kind === 'ai') { this.ai = AI_TIME; this.near = 0; } else if (it.kind === 'shield') this.shield = true; else if (it.kind === 'magnet') this.magnet = HELP_TIME; else if (it.kind === 'double') this.double = HELP_TIME; else if (!this.skills.includes(it.text)) this.skills.push(it.text);
       this.emit(it.kind, it);
     }
 
@@ -204,22 +243,15 @@ export class Run {
       if (this.ai > 0 && this.d > s.len - 6) this.wantTurn = s.turn;
       if (this.wantTurn && this.d >= s.len - s.turn * this.x) this.turn();
       else if (this.d > s.len + HALF - 0.5) { this.end('wall'); return; }
-    } else if (s.last && this.d > s.len - 2) { this.end('win'); return; }
+    } else if (s.last && this.d > s.len - 2) { this.end('win'); return; } else if (s.portal && this.d >= s.len) this.warp();
 
     if (this.seg.ci !== this.ci && this.d > 14) { this.ci = this.seg.ci; this.note(); this.emit('chapter', this.ci); }
   }
 
-  get score() { return Math.max(0, Math.round(this.dist) + this.coins * 10 + this.skills.length * 200 + (this.state === 'win' ? FINISH : 0) - this.falls * FALL); }
+  get score() { return Math.max(0, Math.round(this.dist) + this.coins * 10 + this.skills.length * 200 + this.extra + this.doors * STAGE + (this.state === 'win' ? FINISH : 0) - this.falls * FALL); }
 
-  // 0..5: how far along the story, for the progress cable.
-  get progress() {
-    const s = this.seg;
-    const c = CHAPTERS[s.ci];
-    if (!c) return CHAPTERS.length;
-    const total = c.lengths.reduce((a, b) => a + b, 0);
-    const before = c.lengths.slice(0, s.piece).reduce((a, b) => a + b, 0);
-    return s.ci + Math.min(1, Math.max(0, (before + this.d) / total));
-  }
+  // 0 to 4: how far along the whole road.
+  get progress() { return along(this.seg.ci, this.seg.piece, this.d); }
 }
 
 // Plays by looking at the same road the player sees. `slip` is how often it misses a move.

@@ -53,6 +53,9 @@ const SEAMS = (() => {
 export class Kit {
   constructor() { this.parts = new Map(); }
 
+  // A sign with words on it; the world hangs it up once the piece is built.
+  say(o) { (this.words ??= []).push(o); return this; }
+
   part(name) {
     if (!this.parts.has(name)) this.parts.set(name, { p: [], n: [], t: [], c: [], i: [] });
     return this.parts.get(name);
@@ -174,18 +177,22 @@ export class Kit {
   }
 }
 const cache = new Map();
-const FLAT = new Set(['glow', 'shade', 'mark', 'asphalt', 'pavers', 'dirt', 'tiles', 'floor']);
+const FLAT = new Set(['glow', 'shade', 'mark', 'ray', 'jelly', 'wet', 'asphalt', 'pavers', 'dirt', 'tiles', 'floor']);
+
+// The soft dark patch where a thing stands on the ground, and a row of equal parts.
+export const shade = (k, x, d, w, l, y = 0.012) => k.quad('shade', x, y, -d, w, l, { rx: -Math.PI / 2, uv: [1, 1] });
+export const each = (w, size, fn) => { const n = Math.max(1, Math.round(w / size)); for (let q = 0; q < n; q += 1) fn(-w / 2 + (q + 0.5) * (w / n), w / n, q); };
 
 /* Trees: a trunk and a crown of leafy cards whose light behaves as if the crown were one round mass. */
-export function tree(k, r, x, y, z, { h = 3.4, w = 1.9, tall = 1.5, cards = 46, tint = '#ffffff', kind = 0, trunk = '#8b7762' } = {}) {
+export function tree(k, r, x, y, z, { h = 3.4, w = 1.9, tall = 1.5, cards = 46, tint = '#ffffff', kind = 0, trunk = '#8b7762', leaf = 'leaf' } = {}) {
   const lean = (r() - 0.5) * 0.3;
   k.tube('bark', [[x, y - 0.1, z], [x + lean * 0.4, y + h * 0.5, z], [x + lean, y + h + tall * 0.5, z]], 0.13 + h * 0.012, { c: trunk, n: 7, steps: 6 });
   for (let q = 0; q < 4; q += 1) { const a = q * 1.7 + r(); k.tube('bark', [[x + lean * 0.7, y + h * 0.75, z], [x + lean + Math.cos(a) * w * 0.35, y + h + tall * 0.2, z + Math.sin(a) * w * 0.35], [x + lean + Math.cos(a) * w * 0.7, y + h + tall * 0.6, z + Math.sin(a) * w * 0.7]], 0.05, { c: trunk, n: 5, steps: 5 }); }
-  crown(k, r, x + lean, y + h + tall * 0.55, z, w, tall, cards, tint, kind);
+  crown(k, r, x + lean, y + h + tall * 0.55, z, w, tall, cards, tint, kind, 1.25, leaf);
 }
 
-export function crown(k, r, cx, cy, cz, w, tall, cards, tint, kind, size = 1.25) {
-  const a = k.part('leaf');
+export function crown(k, r, cx, cy, cz, w, tall, cards, tint, kind, size = 1.25, leaf = 'leaf') {
+  const a = k.part(leaf);
   const c = rgb(tint);
   const u = new THREE.Vector3();
   const v = new THREE.Vector3();

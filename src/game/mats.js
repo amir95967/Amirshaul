@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 export const FILES = '/race/1/';
 // How many metres one picture covers.
-export const METRES = { asphalt: 4.5, pavers: 3, concrete: 4, sand: 7, dirt: 7.2, shikun: 9, stone: 9, tower: 12, rack: 2.4, tiles: 2.4, floor: 2.4, canvas: 2.5, paint: 2.2, metal: 2.2, wood: 1.5, brick: 1.7, grass: 3.5, bark: 1, ribs: 1 };
+export const METRES = { asphalt: 4.5, pavers: 3, concrete: 4, sand: 7, dirt: 7.2, shikun: 9, stone: 9, tower: 12, rack: 2.4, tiles: 2.4, floor: 2.4, canvas: 2.5, paint: 2.2, metal: 2.2, wood: 1.5, brick: 1.7, grass: 3.5, bark: 1, hull: 4, rock: 1, neon: 12, wet: 4.5 };
 
 // t map set, r roughness, m metal, n how deep the relief is, e lit parts
 const DEFS = {
@@ -30,7 +30,14 @@ const DEFS = {
   glass: { r: 0.04, m: 0.9 },
   sign: { r: 0.45, m: 0, glow: 0.22 },
   floor: { t: 'tiles', see: 0.8 },
+  hull: { t: 'hull' },
+  rock: { t: 'rock', n: 1.3 },
+  neon: { t: 'neon', e: 1 },
+  // A street after rain: the city shows through it
+  wet: { t: 'asphalt', see: 0.9, r: 0.42, n: 0.8 },
   leaf: { pic: 'leaves_c', cut: 0.42, side: THREE.DoubleSide, r: 0.72 },
+  bloom: { pic: 'bloom_c', cut: 0.42, side: THREE.DoubleSide, r: 0.8, self: 0.42 },
+  weed: { pic: 'weed_c', cut: 0.42, side: THREE.DoubleSide, r: 0.7, self: 0.16 },
   palm: { pic: 'palm_c', cut: 0.4, side: THREE.DoubleSide, r: 0.6 },
 };
 
@@ -46,8 +53,11 @@ export const air = {
   uAir: { value: 0.0085 },
   uHoles: { value: Array.from({ length: 6 }, () => new THREE.Vector4(9e3, 9e3, 9e3, 9e3)) },
   uTime: { value: 0 },
+  uSea: { value: 0 }, // 1 under water: a net of light moves over everything
 };
-export function breathe(m, { holes = false, sway = false } = {}) {
+// The net of light that small waves throw on the ground.
+export const WEB = `float web(vec2 p, float t) { vec2 i = p; float c = 1.; for (int n = 0; n < 3; n++) { float q = t * (1. - 3.5 / float(n + 1)); i = p + vec2(cos(q - i.x) + sin(q + i.y), sin(q - i.y) + cos(q + i.x)); c += 1. / length(vec2(p.x / (sin(i.x + q) / .0055), p.y / (cos(i.y + q) / .0055))); } c = 1.17 - pow(c / 3., 1.4); return min(2.5, pow(abs(c), 8.)); }`;
+export function breathe(m, { holes = false, sway = false, add = false } = {}) {
   m.fog = false;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, air);
@@ -55,15 +65,16 @@ export function breathe(m, { holes = false, sway = false } = {}) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vAir;${holes ? 'varying vec2 vFloor;' : ''}uniform float uTime;`)
       .replace('#include <project_vertex>', `${sway ? 'transformed.xz += sin(uTime * 1.6 + position.x * .7 + position.y * 1.3 + position.z * .5) * .035;' : ''}\n#include <project_vertex>\nvAir = transpose(mat3(viewMatrix)) * mvPosition.xyz;${holes ? '\nvFloor = (modelMatrix * vec4(transformed, 1.)).xz;' : ''}`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vAir; uniform vec3 uAirColour, uAirSun, uAirDir; uniform float uAir;${holes ? 'varying vec2 vFloor; uniform vec4 uHoles[6];' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vAir; uniform vec3 uAirColour, uAirSun, uAirDir; uniform float uAir, uSea, uTime;\n${WEB}\n${holes ? 'varying vec2 vFloor; uniform vec4 uHoles[6];' : ''}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n${holes ? 'for (int i = 0; i < 6; i++) { vec4 h = uHoles[i]; if (vFloor.x > h.x && vFloor.x < h.z && vFloor.y > h.y && vFloor.y < h.w) discard; }' : ''}`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         { float far = length(vAir); vec3 way = vAir / max(far, .001);
           float haze = 1. - exp(-pow(far * uAir, 1.55));
+          if (uSea > .01) { vec3 w = vAir + cameraPosition; gl_FragColor.rgb *= 1. + web(mod(w.xz * 1.15 + w.y * .4, 6.28318) - 250., uTime * .55) * uSea * exp(-far * .035); }
           vec3 tone = uAirColour + uAirSun * pow(max(dot(way, uAirDir), 0.), 7.);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, tone, haze); }`);
+          gl_FragColor.rgb = ${add ? 'gl_FragColor.rgb * (1. - haze)' : 'mix(gl_FragColor.rgb, tone, haze)'}; }`);
   };
-  m.customProgramCacheKey = () => `air${holes}${sway}`;
+  m.customProgramCacheKey = () => `air${holes}${sway}${add}`;
   return m;
 }
 
@@ -143,6 +154,17 @@ export function mat(name) {
     f.addColorStop(0, 'rgba(0,0,0,.62)'); f.addColorStop(0.55, 'rgba(0,0,0,.32)'); f.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = f; g.fillRect(0, 0, 64, 64);
     m = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  } else if (name === 'ray') {
+    // A beam of light: bright in the middle, gone at the edges.
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 128;
+    const g = c.getContext('2d');
+    const d = g.createImageData(64, 128);
+    for (let y = 0; y < 128; y += 1) for (let x = 0; x < 64; x += 1) { const a = Math.sin((x / 63) * Math.PI) ** 2 * Math.sin((y / 127) * Math.PI) ** 0.8 * 255; const i = (y * 64 + x) * 4; d.data[i] = a; d.data[i + 1] = a; d.data[i + 2] = a; d.data[i + 3] = 255; }
+    g.putImageData(d, 0, 0);
+    m = breathe(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), { add: true });
+  } else if (name === 'jelly') {
+    m = breathe(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), { add: true });
   } else if (name === 'mark') {
     // Road paint, worn through in places by the asphalt's own pattern.
     m = breathe(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, transparent: true, depthWrite: false, alphaMap: wear(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
@@ -159,8 +181,9 @@ export function mat(name) {
       if (d.e) { o.emissiveMap = picture(`${d.t}_e`, 'e'); o.emissive = new THREE.Color(1, 1, 1); o.emissiveIntensity = 0; }
     }
     if (d.pic) { o.map = picture(d.pic, 'c'); o.alphaTest = d.cut; }
+    if (d.self) { o.emissiveMap = o.map; o.emissive = new THREE.Color(1, 1, 1); o.emissiveIntensity = d.self; }
     if (d.see) { o.transparent = true; o.opacity = d.see; o.envMapIntensity = 0.7; }
-    m = breathe(new THREE.MeshStandardMaterial(o), { sway: name === 'leaf' || name === 'palm' });
+    m = breathe(new THREE.MeshStandardMaterial(o), { sway: d.cut > 0 && name !== 'palm' || name === 'palm' });
     if (d.n) m.normalScale.set(d.n, d.n);
   }
   m.name = name;

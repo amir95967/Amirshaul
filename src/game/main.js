@@ -1,9 +1,12 @@
 // Ties it all together: the picture, the controls, the screens.
 import * as THREE from 'three';
-import { CHAPTERS, FINALE, TOTAL_SKILLS } from './story.js';
-import { Run, STEP, autopilot } from './sim.js';
+import { CHAPTERS, STAGES, TOTAL_SKILLS, seedOf, today } from './story.js';
+import { AI_TIME, HELP_TIME, Run, STEP, autopilot, moveOf } from './sim.js';
 import { Social, COLOURS, mmss } from './social.js';
-import { World, PLACE, prepare, samples } from './worlds.js';
+import { World, PLACE, HELPS, prepare, samples } from './worlds.js';
+import { Life } from './beyond.js';
+import { Player } from './player.js';
+import { resultCard } from './card.js';
 import { Runner, Crowd } from './people.js';
 import { Monster } from './monster.js';
 import { Kit, letters } from './kit.js';
@@ -11,14 +14,15 @@ import { Sky } from './sky.js';
 import { Lens } from './post.js';
 import { mat, breathe, ready, release, setSharpness } from './mats.js';
 import { Sound } from './audio.js';
+import { HALF } from './track.js';
 
 const $ = (s) => document.querySelector(s);
-const chapterOf = (ci) => CHAPTERS[ci] || FINALE;
+const chapterOf = (ci) => CHAPTERS[ci];
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const touch = matchMedia('(pointer: coarse)');
 
 /* What the browser remembers between visits; the game works without it. */
-const saved = { best: 0, won: false, seen: false, mute: false, name: '', id: '' };
+const saved = { best: 0, won: false, seen: false, mute: false, name: '', id: '', hat: '', xp: 0, medals: {}, days: [], mine: null };
 try { Object.assign(saved, JSON.parse(localStorage.getItem('life-race') || '{}')); } catch { /* private mode */ }
 const save = () => { try { localStorage.setItem('life-race', JSON.stringify(saved)); } catch { /* private mode */ } };
 
@@ -33,6 +37,8 @@ let monster;
 let crowd;
 let sky;
 let lens;
+let life;
+let player;
 let mode = 'menu';
 let clock = 0;
 let slowmo = 1;
@@ -49,9 +55,11 @@ let level = 2;
 let shown = -1;
 function setPlace(seg, now) {
   shown = seg.ci;
-  sky.set(chapterOf(seg.ci).id, now);
+  const { id } = chapterOf(seg.ci);
+  sky.set(id, now);
   world.enter(seg.ci);
-  if (!now) release([seg.ci, seg.ci + 1, seg.ci + 2].flatMap((c) => PLACE[chapterOf(c).id].needs).concat('water_n'));
+  life.enter(id);
+  release([seg.ci, seg.ci + 1, seg.ci + 2].flatMap((c) => PLACE[chapterOf(c % CHAPTERS.length).id].needs).concat('water_n'));
 }
 
 /* Coins and flying bits are drawn in one go each. */
@@ -115,17 +123,17 @@ function drawCoins() {
 }
 
 // A point on the road in the world, `d` may reach back into the piece before.
-function onRoad(d, x, y, out) {
-  let i = run.i;
+function onRoad(d, x, y, out, from = run.seg) {
+  let i = run.segs.indexOf(from);
   let at = d;
-  while (at < 0 && i > 0) { i -= 1; at += run.segs[i].len; }
-  return out.set(x, y, -at).applyMatrix4(world.groups.get(run.segs[i].id).matrixWorld);
+  while (at < 0 && i > 0 && !run.segs[i - 1].portal) { i -= 1; at += run.segs[i].len; }
+  return out.set(x, y, -at).applyMatrix4(world.groups.get(run.segs[Math.max(0, i)].id).matrixWorld);
 }
 
 /* ------------------------------------------------------------ screens -- */
 const wayFill = $('.wire i');
 const wayPlug = $('.way b');
-$('.way ol').innerHTML = CHAPTERS.map((c, i) => `<li style="right:${((i + 0.5) / CHAPTERS.length) * 100}%">${c.short}</li>`).join('');
+$('.way ol').innerHTML = STAGES.map((c, i) => `<li style="right:${((i + 0.5) / STAGES.length) * 100}%">${c.short}</li>`).join('');
 const wayPorts = [...document.querySelectorAll('.way li')];
 
 function show(next) {
@@ -134,7 +142,9 @@ function show(next) {
   $('#paused').hidden = next !== 'paused';
   $('#over').hidden = next !== 'over';
   $('#win').hidden = next !== 'win';
-  if (next !== 'run') $('#hint').hidden = true;
+  $('#cam').hidden = next !== 'watch' && next !== 'over';
+  $('#cam-who').hidden = next !== 'watch';
+  if (next !== 'run') { $('#hint').hidden = true; $('#pop').replaceChildren(); }
 }
 
 function toast(html, cls = '', ms = 2200) {
@@ -146,6 +156,16 @@ function toast(html, cls = '', ms = 2200) {
   setTimeout(() => el.remove(), ms);
 }
 
+// A small word beside the runner that is gone in a moment.
+function pop(text, cls = '') {
+  const el = document.createElement('b');
+  el.className = cls;
+  el.textContent = text;
+  $('#pop').replaceChildren(el);
+}
+
+function flash() { const f = $('#flash'); f.classList.remove('on'); f.getBoundingClientRect(); f.classList.add('on'); }
+
 function announce(ci) {
   const c = chapterOf(ci);
   toast(`${c.years}<b>${c.title}</b>${c.role}`, 'ch', 2800);
@@ -154,26 +174,40 @@ function announce(ci) {
 function sums(el, rows) { el.innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join(''); }
 
 let hudText = '';
+let powerText = '';
 function hud() {
   const place = race ? 1 + [...rivals.values()].filter((r) => r.to && (r.to.state === 'win' || r.to.progress > run.progress)).length : 0;
-  const s = `${run.score}|${run.skills.length}|${place}|${rivals.size}`;
+  const s = `${run.score}|${run.skills.length}|${place}|${rivals.size}|${run.stage}`;
   if (s !== hudText) {
     hudText = s;
     $('#score').textContent = run.score.toLocaleString('en-US');
-    $('#sub').textContent = race ? `מקום ${place} מתוך ${rivals.size + 1}` : `כישורים: ${run.skills.length}`;
+    $('#sub').textContent = race ? `מקום ${place} מתוך ${rivals.size + 1}` : run.stage ? STAGES[run.stage].title : `כישורים: ${run.skills.length}`;
   }
-  const p = run.progress / CHAPTERS.length;
+  road(run.progress);
+  $('#ai').hidden = run.ai <= 0;
+  if (run.ai > 0) $('#ai i').style.transform = `scaleX(${run.ai / AI_TIME})`;
+  // What helps him right now, each with the time it has left
+  const on = [run.shield && ['shield', 1], run.magnet > 0 && ['magnet', run.magnet / HELP_TIME], run.double > 0 && ['double', run.double / HELP_TIME]].filter(Boolean);
+  const t = on.map((o) => o[0]).join();
+  const box = $('#powers');
+  if (t !== powerText) { powerText = t; box.innerHTML = on.map(([k]) => `<li style="--c:${HELPS[k][0]}">${HELPS[k][1]}<i></i></li>`).join(''); }
+  on.forEach(([, v], i) => { box.children[i].lastChild.style.transform = `scaleX(${v})`; });
+}
+
+// The cable at the top: how far everybody is on the whole road.
+function road(mine) {
+  const p = mine / STAGES.length;
   wayFill.style.transform = `scaleX(${p})`;
   wayPlug.style.right = `${p * 100}%`;
-  const at = Math.min(CHAPTERS.length - 1, Math.floor(run.progress));
-  wayPorts.forEach((li, i) => { li.classList.toggle('on', run.progress >= i + 0.02); li.classList.toggle('now', i === at); });
-  for (const r of rivals.values()) r.dot.style.right = `${((r.to?.progress || 0) / CHAPTERS.length) * 100}%`;
-  $('#ai').hidden = run.ai <= 0;
-  if (run.ai > 0) $('#ai i').style.transform = `scaleX(${run.ai / 6.5})`;
+  const at = Math.min(STAGES.length - 1, Math.floor(mode === 'watch' ? eye.progress : mine));
+  wayPorts.forEach((li, i) => { li.classList.toggle('on', mine >= i + 0.02); li.classList.toggle('now', i === at); });
+  for (const r of rivals.values()) r.dot.style.right = `${((r.to?.progress || 0) / STAGES.length) * 100}%`;
 }
 
 /* ------------------------------------------------------ what happens -- */
-const LOOKS = { school: 'school', army: 'army', college: 'college', matrix: 'matrix', kali: 'kali', next: 'kali' };
+const LOOKS = { school: 'school', army: 'army', college: 'college', matrix: 'matrix', kali: 'kali', next: 'kali', space: 'space', sea: 'sea', future: 'future' };
+const STYLE = { space: 'drift', sea: 'swim' };
+const styleAt = (ci) => STYLE[chapterOf(ci).id] || 'run';
 const PARTY = ['#ffc21a', '#fff3d6', '#ff7a2a'];
 let shake = 0;
 let lean = 0;
@@ -189,6 +223,13 @@ let race = null; // { start, done } while racing friends
 let social;
 const rivals = new Map();
 let bob = 0;
+let tape = []; // the last seconds of the run, for the camera on the wall
+let killer = null; // what stopped him
+let ghost = null; // the best run of the day, run again beside him
+let spotless = true; // no stumble since the last door
+let jets = 0;
+let daily = '';
+let stage = 0; // the one chosen on the start screen
 
 function emit(what, x) {
   if (what === 'segment') {
@@ -196,20 +237,30 @@ function emit(what, x) {
     const id = chapterOf(x.ci).id;
     crowd.place(x, id, g, Math.random, PLACE[id].folk);
     // What the next chapter needs is fetched and made ready while this one is still running.
-    if (x.gate) { ready.push(() => { sky.env(id); }); runner.outfit(LOOKS[id]).catch(() => {}); }
+    if (x.gate) {
+      ready.push(() => { sky.env(id); });
+      ready.push(() => { life.ready(id); });
+      runner.outfit(LOOKS[id]).catch(() => {});
+      if (STYLE[id] || id === 'future') for (const m of rivals.values()) m.runner.outfit(LOOKS[id]).catch(() => {});
+    }
     return;
   }
   if (what === 'drop') { crowd.drop(x.id); world.drop(x); return; }
   const here = onRoad(run.d, run.x, run.y + 1, new THREE.Vector3());
   if (what === 'coin') { sound.play('coin', run.combo); if (run.combo % 2) burst(here, 2, ['#ffffff', '#ffc926'], 3, 0.12); return; }
   if (what === 'skill') { x.mesh.visible = false; sound.play('skill'); burst(here, 16, PARTY, 6); toast(`כישור חדש: <bdi>${x.text}</bdi>`); return; }
+  if (what === 'shield' || what === 'magnet' || what === 'double') { x.mesh.visible = false; sound.play('help'); burst(here, 18, [HELPS[what][0], '#ffffff'], 7); pop({ shield: 'מגן: חבטה אחת בחינם', magnet: 'מגנט: כל המטבעות אליכם', double: 'מטבעות כפולים' }[what]); return; }
+  if (what === 'close') { sound.play('close', x); pop(`כמעט! +${25 * x}${x > 1 ? ` · רצף ${x}` : ''}`, 'near'); if (x === 5 && !race) player.medal('close'); return; }
+  if (what === 'jet') { sound.play('jet'); jets += 1; burst(here, 14, ['#7fd0ff', '#ffffff'], 6, 0.2); if (jets === 10 && !race) player.medal('pilot'); return; }
+  if (what === 'blocked') { x.mesh.visible = false; sound.play('smash'); burst(here, 26, [HELPS.shield[0], '#ffffff'], 8, 0.3); shake = 0.3; pop('המגן ספג'); return; }
+  if (what === 'portal') { through(x); return; }
   if (what === 'ai') { x.mesh.visible = false; sound.play('ai'); burst(here, 24, ['#ffc926', '#ffffff'], 8); return; }
   if (what === 'stumble' || what === 'smash') {
     x.mesh.visible = false;
     burst(here, 22, PARTY, 7, 0.3);
     sound.play(what);
     shake = what === 'stumble' ? 0.55 : 0.2;
-    if (what === 'stumble') { navigator.vibrate?.(60); toast('הכבלים מתקרבים!', '', 1500); }
+    if (what === 'stumble') { spotless = false; navigator.vibrate?.(60); toast('הכבלים מתקרבים!', '', 1500); }
     return;
   }
   if (what === 'chapter') {
@@ -217,7 +268,7 @@ function emit(what, x) {
     burst(here, 34, PARTY, 8);
     sound.where = chapterOf(x).id;
     sound.play('chapter');
-    if (CHAPTERS[x]) announce(x);
+    announce(x);
     return;
   }
   if (what === 'lane') lean = x;
@@ -228,11 +279,33 @@ function emit(what, x) {
     sound.play('caught');
     shake = 0.7;
     navigator.vibrate?.([80, 40, 120]);
+    killer = x?.mesh || null;
     if (x?.mesh) { x.mesh.visible = false; burst(here, 26, PARTY, 7, 0.3); }
     return;
   }
   if (what === 'win') { ending = 0.001; sound.stop(); sound.play('win'); burst(here, 60, PARTY, 11, 0.26); return; }
   sound.play(what);
+}
+
+// Through the door: another world, other clothes, a white blink in between.
+function through() {
+  const { id } = chapterOf(run.seg.ci);
+  flash();
+  world.work(0, run.seg.id);
+  setPlace(run.seg, true);
+  runner.dress(LOOKS[id]);
+  tape = [];
+  bitList.length = 0;
+  gap = 14;
+  shake = 0.35;
+  sound.where = id;
+  sound.play('portal');
+  if (!race && !run.endless) {
+    if (spotless && !setup.carry) player.medal('clean');
+    if (id !== 'school') player.medal(id);
+  }
+  spotless = true;
+  dressRivals(id);
 }
 
 function fresh(opts) {
@@ -249,17 +322,25 @@ function fresh(opts) {
   world.work(0, 1e9);
   setPlace(run.seg, true);
   runner.dress(LOOKS[chapterOf(run.ci).id]);
+  dressRivals(chapterOf(run.ci).id);
+  tape = []; killer = null; spotless = true; jets = 0; hudText = ''; powerText = '?';
   yaw = 0; face = 0; ending = 0; shake = 0; lean = 0; slowmo = 1; bob = 0;
   gap = 5;
-  world.openDoor(0);
 }
 
+// from: a chapter to go on from; stage: where a new game starts; daily: the road of the day
 function begin(opts = {}, swing = true) {
   sound.wake();
-  const at = opts.from ?? 0;
+  const start = opts.carry ? setup.stage : opts.daily || race || opts.endless ? 0 : opts.stage ?? stage;
+  const at = opts.from ?? STAGES[start].from;
   if (!opts.carry) legs = [];
   spare = 0;
-  if (mode !== 'menu' || opts.endless || race || run.track.tutorial !== !saved.seen) fresh({ from: at, endless: !!opts.endless, tutorial: !race && !saved.seen && at === 0 && !opts.endless, carry: opts.carry, ...(race ? { seed: opts.seed } : {}) });
+  daily = opts.daily ? today() : '';
+  haunt(null);
+  const tutorial = !race && !saved.seen && at === 0 && !opts.endless && !daily;
+  const same = mode === 'menu' && !opts.endless && !race && !daily && setup.stage === start && !run.n && run.track.tutorial === tutorial;
+  if (!same) fresh({ from: at, stage: start, endless: !!opts.endless, tutorial, carry: opts.carry, worth: opts.worth, ...(race ? { seed: opts.seed } : daily ? { seed: seedOf(daily) } : {}) });
+  if (daily) { player.day(daily); summon(); }
   intro = swing && !calm.matches ? 0 : 1;
   show('run');
   sound.where = chapterOf(at).id;
@@ -269,29 +350,68 @@ function begin(opts = {}, swing = true) {
   wake();
 }
 
+/* The ghost: the moves of whoever leads today, made again on the same road at the same time. */
+const GHOST = 9;
+function haunt(g) {
+  if (rivals.has(GHOST)) setRivals([...rivals].filter(([i]) => i !== GHOST).map(([i, r]) => ({ i, name: r.name })));
+  ghost = null;
+  if (!g || !Array.isArray(g.log) || g.seed !== seedOf(today())) return;
+  ghost = { run: new Run({ seed: g.seed, from: 0 }), log: g.log, steps: g.steps, i: 0 };
+  setRivals([...[...rivals].map(([i, r]) => ({ i, name: r.name })), { i: GHOST, name: g.n || 'השיא שלי' }]);
+}
+async function summon() {
+  const mine = saved.mine?.day === daily ? saved.mine : null;
+  let top = null;
+  try { const q = await fetch('/api/scores?day=1'); if (q.ok) top = (await q.json()).ghost; } catch { /* no network: his own best will do */ }
+  if (!daily || !run || ghost) return;
+  const g = top && (!mine || top.s >= mine.s) ? top : mine;
+  if (!g) return;
+  haunt(g);
+  if (!ghost) return;
+  while (ghost.run.n < run.n && ghost.run.state === 'run') ghostStep();
+  pop(g === mine ? 'רצים מול השיא שלכם' : `רצים מול ${g.n}`);
+}
+function ghostStep() {
+  const g = ghost;
+  if (g.run.state !== 'run' || g.run.n >= g.steps) return;
+  while (g.i < g.log.length && g.log[g.i] <= g.run.n) { g.run.input(moveOf(g.log[g.i + 1])); g.i += 2; }
+  g.run.step(STEP);
+}
+
 function finish() {
   if (race) { raced(); return; }
   legs.push({ seed: setup.seed, tutorial: !!setup.tutorial, steps: run.n, log: run.log });
   const story = run.endless ? null : legs;
+  const info = { start: setup.stage, day: daily };
+  const record = run.score > saved.best;
   saved.best = Math.max(saved.best, run.score);
-  const lines = [['ניקוד', run.score.toLocaleString('en-US')], ['כישורים', run.endless ? '∞' : `${run.skills.length}/${TOTAL_SKILLS}`], ['זמן', mmss(run.time)]];
+  if (daily && (saved.mine?.day !== daily || run.score > saved.mine.s)) saved.mine = { day: daily, s: run.score, seed: setup.seed, steps: run.n, log: run.log };
+  const lines = [['ניקוד', run.score.toLocaleString('en-US')], run.endless || !run.skills.length ? ['מטבעות', run.coins.toLocaleString('en-US')] : ['כישורים', `${run.skills.length}/${TOTAL_SKILLS}`], ['זמן', mmss(run.time)]];
+  if (run.close) lines.push(['כמעט־נגיעות', run.close]);
+  $('#o-t').parentElement.classList.toggle('best', record);
+  if (run.state === 'win') saved.won = true;
+  save();
+  // What this run is worth beyond the table. Going on after a fall counts only what is new.
+  player.earn(run.score - (setup.carry ? setup.worth || 0 : 0));
+  player.medal('first');
+  if (run.skills.length === TOTAL_SKILLS && !run.endless) player.medal('skills');
+  if (run.coins >= 600) player.medal('rich');
   if (run.state === 'win') {
-    saved.won = true;
-    save();
+    player.medal('win');
     sums($('#win .sums'), lines);
-    social.offer('#win', story);
+    social.offer('#win', story, info);
     show('win');
     $('#win .acts .big').focus({ preventScroll: true });
     return;
   }
-  save();
   const c = chapterOf(run.ci);
-  $('#o-t').textContent = { caught: 'הכבלים תפסו אותי.', fell: 'נפלתי בין הכיסאות.', wall: 'פספסתי את הפנייה.' }[run.state];
-  $('#o-p').textContent = run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר של ריצה.` : `הגעתם איתי עד ${c.title}.`;
-  if (run.endless) lines.splice(1, 1);
+  $('#o-t').textContent = { caught: 'הכבלים תפסו אותי.', fell: { space: 'ריחפתי אל החלל.', future: 'נפלתי בין הקומות.' }[c.id] || 'נפלתי בין הכיסאות.', wall: 'פספסתי את הפנייה.' }[run.state];
+  $('#o-p').textContent = run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר של ריצה.` : daily ? `מסלול היום, עד ${c.title}.${record ? ' שיא אישי!' : ''}` : `הגעתם איתי עד ${c.title}.${record ? ' שיא אישי!' : ''}`;
   sums($('#over .sums'), lines);
-  social.offer('#over', story);
-  $('#again').textContent = run.endless ? 'עוד ריצה' : run.ci > 0 ? 'ממשיכים מאותה תחנה' : 'קמים וממשיכים';
+  social.offer('#over', story, info);
+  $('#again').textContent = run.endless ? 'עוד ריצה' : daily ? 'עוד ניסיון במסלול היום' : run.ci !== STAGES[run.stage].from ? 'ממשיכים מאותה תחנה' : 'קמים וממשיכים';
+  $('#over .restart').hidden = run.endless || !!daily;
+  eye.cam = null;
   show('over');
   $('#again').focus({ preventScroll: true });
 }
@@ -328,37 +448,52 @@ function coach() {
 
 /* ------------------------------------------------------ racing friends -- */
 const RIVAL_LOOKS = ['kali', 'college', 'army', 'matrix'];
+// In worlds that need a suit everybody wears one.
+const rivalLook = (i, id) => (STYLE[id] || id === 'future' ? id : RIVAL_LOOKS[i % 4]);
+function dressRivals(id) { for (const [i, r] of rivals) if (r.look !== rivalLook(i, id)) { r.look = rivalLook(i, id); r.runner.dress(r.look); } }
 function setRivals(list) {
   for (const [i, r] of rivals) if (!list.some((p) => p.i === i && p.name === r.name)) { scene.remove(r.runner.root, r.ring, r.tag); r.dot.remove(); r.tag.material.map.dispose(); r.tag.material.dispose(); rivals.delete(i); }
   for (const p of list) {
     if (rivals.has(p.i)) continue;
+    const spirit = p.i === GHOST;
+    const colour = COLOURS[p.i] || '#a9dcff';
     const mate = new Runner();
     mate.root.scale.setScalar(1.08);
     mate.root.visible = false;
-    mate.dress(RIVAL_LOOKS[p.i]);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 36), new THREE.MeshBasicMaterial({ color: new THREE.Color(COLOURS[p.i]).multiplyScalar(1.6), transparent: true, opacity: 0.9, depthWrite: false }));
+    mate.spirit = spirit;
+    const look = rivalLook(p.i, chapterOf(run?.seg.ci ?? 0).id);
+    mate.dress(look);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 36), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(1.6), transparent: true, opacity: 0.9, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2;
     ring.renderOrder = 4;
     ring.visible = false;
-    const map = letters([p.name], { w: 420, h: 110, bg: '#141517', fg: COLOURS[p.i], sizes: [74], radius: 34, border: 7, edge: COLOURS[p.i], stretch: false });
+    const map = letters([p.name], { w: 420, h: 110, bg: '#141517', fg: colour, sizes: [74], radius: 34, border: 7, edge: colour, stretch: false });
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false }));
     tag.scale.set(1.3, 0.34, 1);
     tag.renderOrder = 5;
     tag.visible = false;
     scene.add(mate.root, ring, tag);
     const dot = document.createElement('u');
-    dot.style.background = COLOURS[p.i];
+    dot.style.background = colour;
     $('.way').append(dot);
-    rivals.set(p.i, { name: p.name, runner: mate, ring, tag, dot, to: null, age: 0, d: 0, x: 0, y: 0, seg: -1, face: 0 });
+    rivals.set(p.i, { name: p.name, runner: mate, ring, tag, dot, to: null, age: 0, d: 0, x: 0, y: 0, seg: -1, face: 0, spirit, look, gone: 0 });
   }
 }
 
 function drawRivals(dt) {
+  if (ghost && rivals.has(GHOST)) {
+    const g = ghost.run;
+    const r = rivals.get(GHOST);
+    r.to = { seg: g.seg.id, d: g.d, x: g.x, y: g.y, slide: g.slide > 0, state: g.state === 'run' && g.n >= ghost.steps ? 'caught' : g.state, progress: g.progress, speed: g.speed, vy: g.vy };
+    r.age = 0;
+  }
   for (const r of rivals.values()) {
     const s = r.to;
     const seg = s && run.segs.find((q) => q.id === s.seg);
     const g = seg && world.groups.get(seg.id);
-    const seen = !!g && !!race;
+    // Whoever is out lies there for a moment and is then taken off the road.
+    r.gone = s && s.state !== 'run' && s.state !== 'win' ? r.gone + dt : 0;
+    const seen = !!g && (!!race || r.spirit) && mode !== 'over' && r.gone < 2.4;
     r.runner.root.visible = seen;
     r.ring.visible = seen && s.state !== 'fell';
     r.tag.visible = seen;
@@ -367,19 +502,115 @@ function drawRivals(dt) {
     r.age += dt;
     const ahead = s.d + (s.state === 'run' ? s.speed * Math.min(r.age, 0.35) : 0);
     if (r.seg !== s.seg) { r.seg = s.seg; r.d = ahead; r.x = s.x; r.y = s.y; }
-    const k = Math.min(1, dt * 12);
+    const k = r.spirit ? 1 : Math.min(1, dt * 12);
     r.d += s.speed * dt * (s.state === 'run' && r.age < 0.35 ? 1 : 0);
     r.d += (ahead - r.d) * k;
     r.x += (s.x - r.x) * k;
     r.y += (s.y - r.y) * Math.min(1, dt * 16);
     v2.set(r.x, 0, -r.d).applyMatrix4(g.matrixWorld);
     r.face += shortest(r.face, (seg.heading * Math.PI) / 2) * Math.min(1, dt * 12);
+    r.at = r.at?.copy(v2) || v2.clone();
     r.runner.root.position.set(v2.x, s.state === 'fell' ? -3 : r.y, v2.z);
     r.runner.root.rotation.y = r.face;
-    r.runner.animate(dt, { speed: s.speed, y: r.y, vy: s.vy, slide: s.slide ? 0.5 : 0, lean: 0, state: s.state, hurt: 0, menu: !race || performance.now() < race.start, t: clock });
+    r.runner.animate(dt, { speed: s.speed, y: r.y, vy: s.vy, slide: s.slide ? 0.5 : 0, lean: 0, state: s.state, hurt: 0, menu: !!race && performance.now() < race.start, t: clock, style: styleAt(seg.ci) });
     r.ring.position.set(v2.x, 0.03, v2.z);
+    // From a camera far away the name is drawn larger, so that it can still be read.
+    const size = mode === 'watch' ? 1.25 : 1;
+    r.tag.scale.set(1.3 * size, 0.34 * size, 1);
     r.tag.position.set(v2.x, r.y + 2.45, v2.z);
   }
+}
+
+/* ------------------------------------------------- cameras on the wall -- */
+// After being out of a race the others are watched the way a guard would: from fixed cameras along the road.
+const eye = { i: -1, cam: null, no: 0, progress: 0, idle: 0, look: new THREE.Vector3(), fov: 40 };
+const running = () => [...rivals].filter(([i, r]) => i !== GHOST && r.to && r.to.state === 'run' && r.age < 9).map(([i]) => i);
+
+function glitch() { const c = $('#cam'); c.classList.remove('cut'); c.getBoundingClientRect(); c.classList.add('cut'); }
+
+function watch(i) {
+  const all = running();
+  const next = i ?? all.sort((a, b) => rivals.get(b).to.progress - rivals.get(a).to.progress)[0];
+  if (next === undefined) return false;
+  eye.i = next;
+  eye.cam = null;
+  eye.idle = 0;
+  const r = rivals.get(next);
+  $('#cam-name').textContent = r.name;
+  $('#cam-name').style.color = COLOURS[next];
+  $('#cam-prev').hidden = all.length < 2;
+  $('#cam-next').hidden = all.length < 2;
+  if (mode !== 'watch') { haunt(null); show('watch'); sound.start(); last = performance.now(); wake(); }
+  glitch();
+  return true;
+}
+function swap(by) { const all = running().sort((a, b) => a - b); if (!all.length) return; watch(all[(Math.max(0, all.indexOf(eye.i)) + by + all.length) % all.length]); }
+
+// Brings the road to where the watched runner is. What has already been taken down is built again.
+function roadTo(id) {
+  if (!run.follow(id)) { fresh({ ...setup }); run.follow(id); }
+  run.state = 'watch';
+  world.work(0, run.seg.id);
+  if (run.seg.ci !== shown) { setPlace(run.seg, true); dressRivals(chapterOf(run.seg.ci).id); sound.where = chapterOf(run.seg.ci).id; }
+}
+
+function guard(dt) {
+  const r = rivals.get(eye.i);
+  if (!r?.to) { if (!watch()) eye.idle += dt; return; }
+  const s = r.to;
+  if (s.state !== 'run' || r.age > 9) { eye.idle += dt; if (eye.idle > 2.6) { eye.idle = 0; watch(); } } else eye.idle = 0;
+  if (run.seg.id !== s.seg) roadTo(s.seg);
+  eye.progress = s.progress;
+  run.d = r.seg === s.seg ? r.d : s.d;
+  run.x = r.x;
+  road(race.mine || 0);
+  const place = 1 + [...rivals.values()].filter((q) => q !== r && q.to && q.to.progress > s.progress).length + ((race.mine || 0) > s.progress ? 1 : 0);
+  const where = s.state === 'run' ? (r.age > 2 ? 'אין אות כרגע' : chapterOf(run.seg.ci).title) : s.state === 'win' ? 'עבר בדלת האחרונה' : 'נפסל';
+  const text = `מקום ${place} · ${where}`;
+  if ($('#cam-at').textContent !== text) $('#cam-at').textContent = text;
+}
+
+// Puts the camera on its pole and turns it after him. at: where he is; d: how far along the piece `seg`
+function onPole(seg, d, at, dt, low) {
+  const c = eye.cam;
+  if (!c || c.seg !== seg.id || (!low && (d > c.d - 3 || d < c.d - 29))) {
+    const k = Math.max(0, Math.floor((d + 1) / 24));
+    const at2 = low ? low.d : Math.min(k * 24 + 27, seg.len + 2.2);
+    const side = low ? low.x : (k + seg.id) % 2 ? 1 : -1;
+    eye.cam = { seg: seg.id, d: at2, p: onRoad(at2, side * (HALF - 0.25), low ? low.y : 5.3, new THREE.Vector3(), seg) };
+    eye.no = (seg.id * 5 + k) % 89 + 1;
+    eye.look.copy(at);
+    $('#cam-n').textContent = `CAM ${String(eye.no).padStart(2, '0')}`;
+    if (c) glitch();
+  }
+  eye.look.lerp(at, Math.min(1, dt * 7));
+  camera.position.copy(eye.cam.p);
+  const far = Math.max(3, camera.position.distanceTo(eye.look));
+  const want = Math.min(62, Math.max(17, (Math.atan(2.7 / far) * 360) / Math.PI * (W < H ? 1.5 : 1)));
+  eye.fov += (want - eye.fov) * (dt ? Math.min(1, dt * 5) : 1);
+  camera.fov = eye.fov;
+  camera.lookAt(eye.look);
+  if (Math.floor(clock * 2) !== eye.beat) { eye.beat = Math.floor(clock * 2); $('#cam-t').textContent = mode === 'over' ? 'הילוך חוזר' : new Date().toLocaleTimeString('he-IL', { hour12: false }); }
+}
+
+// The last seconds of a run, over and over, a little slower than they were.
+let reel = 0;
+function playback(dt) {
+  const a = tape[0];
+  const z = tape[tape.length - 1];
+  const long = z.t - a.t;
+  reel += dt * 0.7;
+  if (reel > long + 1.1) { reel = 0; glitch(); }
+  const t = a.t + Math.min(reel, long);
+  let i = 1;
+  while (i < tape.length - 1 && tape[i].t < t) i += 1;
+  const p = tape[i - 1];
+  const q = tape[i];
+  if (killer) killer.visible = q.state === 'run';
+  if (p.seg !== q.seg || q.t === p.t) return q;
+  const k = Math.min(1, Math.max(0, (t - p.t) / (q.t - p.t)));
+  const m = (n) => p[n] + (q[n] - p[n]) * k;
+  return { ...q, d: m('d'), x: m('x'), y: m('y'), vy: m('vy'), lean: m('lean'), gap: m('gap') };
 }
 
 let ticks = 0;
@@ -410,9 +641,19 @@ const game = {
   rivals: setRivals,
   moves(m) { for (const [i, s] of Object.entries(m)) { const r = rivals.get(Number(i)); if (r) { r.to = s; r.age = 0; } } },
   finished: () => !race || race.done,
-  halt() { if (race && !race.done) { race.done = true; sound.stop(); show('raced'); } },
+  halt(won) {
+    if (!race || race.over) return;
+    race.done = true;
+    race.over = true;
+    sound.stop();
+    show('raced');
+    if (won) player.medal('race');
+  },
+  watch: () => mode === 'watch' || (!!race && watch()),
+  said(who, text) { talk(who, text); },
   race(seed, wait) {
-    race = { start: performance.now() + wait, done: false };
+    race = { start: performance.now() + wait, done: false, over: false, mine: 0 };
+    eye.i = -1;
     ticks = 9;
     for (const r of rivals.values()) { r.to = null; r.seg = -1; }
     begin({ seed }, false);
@@ -429,20 +670,86 @@ const game = {
     race = null;
     $('#count').hidden = true;
     sound.stop();
-    show('menu');
-    fresh({ from: 0, tutorial: !saved.seen });
-    intro = 0;
-    last = performance.now();
-    wake();
+    home();
   },
 };
 
+// Done with the race, at the last door or before it. From here on he watches.
 function raced() {
+  const won = run.state === 'win';
   race.done = true;
+  race.mine = won ? STAGES.length : run.progress;
+  player.earn(run.score);
+  sound.stop();
+  if (!won) { flash(); toast('נפסלתם<b>עוברים למצלמות</b>', 'ch', 2600); }
   show('raced');
-  social.room?.end((performance.now() - race.start) / 1000);
+  social.room?.end(won ? (performance.now() - race.start) / 1000 : null, race.mine);
   social.show();
 }
+
+// A word from somebody in the room.
+function talk({ name, i, mine }, text) {
+  const el = document.createElement('p');
+  const b = document.createElement('b');
+  b.textContent = mine ? 'אתם' : name;
+  b.style.color = COLOURS[i];
+  el.append(b, text);
+  $('#talks').append(el);
+  while ($('#talks').children.length > 3) $('#talks').firstChild.remove();
+  setTimeout(() => el.remove(), 3200);
+  sound.play('say');
+}
+
+/* ------------------------------------------------------- start screen -- */
+function tab(name) {
+  $('#t-home').hidden = name !== 'home';
+  $('#t-solo').hidden = name !== 'solo';
+  document.body.dataset.tab = name;
+  for (const [id, n] of [['#tab-home', 'home'], ['#tab-solo', 'solo']]) if (n === name) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+}
+
+// Back to the start screen from anywhere.
+function home() {
+  if (race) { race = null; setRivals([]); }
+  haunt(null);
+  daily = '';
+  $('#count').hidden = true;
+  $('#toast').replaceChildren();
+  sound.stop();
+  show('menu');
+  tab('home');
+  pick(0);
+  intro = 0;
+  last = performance.now();
+  wake();
+}
+
+// Choosing a stage takes him there at once, dressed for it.
+let picked = 0;
+function pick(n) {
+  stage = n;
+  document.querySelectorAll('#stages button').forEach((b, i) => { b.setAttribute('aria-checked', String(i === n)); b.tabIndex = i === n ? 0 : -1; });
+  if (mode !== 'menu' || (setup.stage === n && !run.n && !setup.endless)) return;
+  const ci = STAGES[n].from;
+  const turn = ++picked;
+  Promise.all([prepare(ci), runner.outfit(LOOKS[chapterOf(ci).id])]).catch(() => {}).then(() => {
+    if (turn !== picked || mode !== 'menu') return;
+    while (prep());
+    flash();
+    fresh({ from: ci, stage: n, tutorial: n === 0 && !saved.seen });
+    last = performance.now();
+    wake();
+  });
+}
+$('#stages').innerHTML = STAGES.map((q, i) => `<button type="button" role="radio" aria-checked="${!i}" tabindex="${i ? -1 : 0}" style="background-image:url(/race/2/${q.id}.webp)"><small>שלב ${i + 1}</small><b>${q.title}</b><span>${q.text}</span></button>`).join('');
+$('#stages').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick([...$('#stages').children].indexOf(b)); });
+$('#stages').addEventListener('keydown', (e) => {
+  const by = { ArrowRight: -1, ArrowUp: -1, ArrowLeft: 1, ArrowDown: 1 }[e.key];
+  if (!by) return;
+  e.preventDefault();
+  pick((stage + by + STAGES.length) % STAGES.length);
+  $('#stages').children[stage].focus();
+});
 
 /* --------------------------------------------------------- one frame -- */
 const forward = (a, out) => out.set(-Math.sin(a), 0, -Math.cos(a));
@@ -461,7 +768,7 @@ function tick(dt) {
     coach();
     if (!race || counted()) {
       spare += dt * slowmo;
-      for (; spare >= STEP; spare -= STEP) run.step(STEP);
+      for (; spare >= STEP; spare -= STEP) { run.step(STEP); if (ghost) ghostStep(); }
     }
     if (api.still) world.work(0, 1e9);
     if (api.auto) autopilot(run, { slip: api.slip || 0 });
@@ -469,37 +776,50 @@ function tick(dt) {
   }
   if (ending) {
     ending += dt;
-    if (mode === 'run' && race && run.state !== 'win') { if (ending > 2.1) { run.revive(); ending = 0; spare = 0; sound.start(); } } else if (mode === 'run' && ending > (run.state === 'win' ? 0.75 : 1.25)) finish();
+    if (mode === 'run' && ending > (run.state === 'win' ? 0.75 : race ? 1.7 : 1.25)) finish();
   }
-  if (race && social.room && performance.now() - told > 95) { told = performance.now(); social.room.at(run); }
-  const down = ending > 0;
-  const heading = (run.seg.heading * Math.PI) / 2;
+  if (mode === 'watch') guard(dt);
+  if (race && !race.done && social.room && performance.now() - told > 95) { told = performance.now(); social.room.at(run); }
+  // Behind the end of a run its last seconds are shown again; `now` is what is seen of him.
+  const again = mode === 'over' && tape.length > 8 && tape.every((q) => world.groups.has(q.seg.id));
+  const now = again ? playback(dt) : { seg: run.seg, d: run.d, x: run.x, y: run.y, vy: run.vy, slide: run.slide, speed: run.speed, state: run.state, hurt: run.hurt, lean, ending };
+  const down = again ? now.state !== 'run' : ending > 0 && mode !== 'watch';
+  const over = again ? now.ending : ending;
+  const heading = (now.seg.heading * Math.PI) / 2;
   yaw += shortest(yaw, heading) * Math.min(1, dt * 7.5);
   face += shortest(face, heading) * Math.min(1, dt * 15);
 
   // Runner. The bit of time that is not a whole step yet is added here, so he glides instead of ticking.
   const more = run.state === 'run' && !ending && mode === 'run' ? spare : 0;
-  let y = run.y > 0 ? Math.max(0, run.y + run.vy * more) : run.y;
-  if (run.state === 'fell') y -= Math.min(ending * ending * 22 + ending * 3, 14);
-  const d = run.state === 'win' ? run.d + Math.min(2.2, ending * 7) : run.d + run.speed * more;
-  onRoad(d, run.x + run.vx * more, 0, v1);
+  const style = styleAt(now.seg.ci);
+  let y = now.y > 0 ? Math.max(0, now.y + now.vy * more) : now.y;
+  if (now.state === 'fell') y -= style === 'drift' ? Math.min(over * over * 5 + over * 2, 14) : Math.min(over * over * 22 + over * 3, 14);
+  const d = now.state === 'win' ? now.d + Math.min(2.2, over * 7) : now.d + now.speed * more;
+  onRoad(d, now.x + (again ? 0 : run.vx * more), 0, v1, now.seg);
+  runner.root.visible = mode !== 'watch';
   runner.root.position.set(v1.x, y, v1.z);
   runner.root.rotation.y = face;
   lean *= Math.exp(-dt * 5);
-  runner.animate(dt * (mode === 'run' ? slowmo : 1), { speed: mode === 'menu' ? 0 : down && run.state !== 'win' ? 0 : run.speed, y: run.y, vy: run.vy, slide: run.slide, lean, state: run.state, hurt: down ? 0 : run.hurt, menu: mode === 'menu', t: clock });
+  runner.animate(dt * (mode === 'run' ? slowmo : again ? 0.7 : 1), { speed: mode === 'menu' ? 0 : down && now.state !== 'win' ? 0 : now.speed, y: now.y, vy: now.vy, slide: now.slide, lean: now.lean, state: now.state === 'watch' ? 'run' : now.state, hurt: down ? 0 : now.hurt, menu: mode === 'menu', t: clock, style });
   foot.position.set(v1.x, 0.016, v1.z);
-  foot.scale.setScalar(Math.max(0.3, 1 - run.y * 0.22) * (run.slide > 0 ? 1.5 : 1));
-  foot.visible = run.state !== 'fell';
+  foot.scale.setScalar(Math.max(0.3, 1 - now.y * 0.22) * (now.slide > 0 || (style === 'swim' && mode !== 'menu') ? 1.5 : 1));
+  foot.visible = now.state !== 'fell' && mode !== 'watch';
+  if (mode === 'run' && ending < 0.9) {
+    tape.push({ ...now, t: clock, ending, gap });
+    while (tape[0].t < clock - 3.3 - ending) tape.shift();
+  }
+  if (style === 'swim' && mode !== 'watch' && Math.random() < dt * (mode === 'menu' ? 3 : 9)) life.breath(v1.x - Math.sin(face) * 0.5, y + (mode === 'menu' ? 1.75 : 1.25), v1.z - Math.cos(face) * 0.5, 2);
+  if (style === 'drift' && mode === 'run' && run.jet && run.vy > -2) burst(v2.set(v1.x + Math.sin(face) * 0.4, y + 0.9, v1.z + Math.cos(face) * 0.4), 1, ['#7fd0ff', '#ffffff'], 1.6, 0.16);
 
   drawRivals(dt);
 
   // Monster: right behind after a stumble, out of sight the rest of the time
-  const want = mode === 'menu' ? 4.4 : down ? (run.state === 'win' || run.state === 'fell' ? 14 : 0.7) : run.near > 0 ? 2.1 : 13;
-  gap += (want - gap) * Math.min(1, dt * (down ? 6 : want < gap ? 4 : 1.1));
+  const want = mode === 'watch' ? 14 : mode === 'menu' ? 4.4 : down ? (run.state === 'win' || run.state === 'fell' ? 14 : 0.7) : run.near > 0 ? 2.1 : 13;
+  gap = again ? now.gap : gap + (want - gap) * Math.min(1, dt * (down ? 6 : want < gap ? 4 : 1.1));
   const small = 1.12 - 0.6 * smooth(intro) * (mode === 'menu' ? 0 : 1);
-  const side = mode === 'menu' ? 1.75 : down ? run.x : run.x * 0.75 + Math.sin(clock * 1.7) * 1.5;
+  const side = mode === 'menu' ? 1.75 : down ? now.x : now.x * 0.75 + Math.sin(clock * 1.7) * 1.5;
   monster.root.scale.setScalar(small);
-  onRoad(run.d - gap, side, 1.4 * small, v2);
+  onRoad(now.d - gap, side, 1.4 * small, v2, now.seg);
   monster.root.position.copy(v2);
   monster.root.position.y += Math.abs(Math.sin(clock * 6)) * 0.22 + (down && gap < 3 ? 0.5 : 0);
   monster.root.rotation.y = face;
@@ -516,8 +836,9 @@ function tick(dt) {
       it.mesh.scale.setScalar(1 + Math.sin(clock * 5) * 0.04);
     }
   }
-  if (run.seg.last) world.openDoor(smooth(Math.min(1, Math.max(0, (run.d - run.seg.len + 34) / 20))));
-  if (run.ai > 0 && Math.random() < 0.6) burst(v1.set(runner.root.position.x, run.y + 0.8, runner.root.position.z), 1, ['#ffc926', '#ffffff'], 2.5, 0.2);
+  meteors();
+  if (run.seg.portal) world.openDoor(run.seg.id, smooth(Math.min(1, Math.max(0, (run.d - run.seg.len + 34) / 20))));
+  if (run.ai > 0 && Math.random() < 0.6) burst(v2.set(runner.root.position.x, run.y + 0.8, runner.root.position.z), 1, ['#ffc926', '#ffffff'], 2.5, 0.2);
 
   crowd.step(dt, runner.root.position);
   drawCoins();
@@ -526,16 +847,17 @@ function tick(dt) {
   // Camera
   const k = smooth(intro);
   const tall = Math.min(1, Math.max(0, (1.3 - W / H) / 0.84));
-  const back = 5.5 + tall * 1.7;
+  const swim = style === 'swim' && mode !== 'menu' ? 1 : 0;
+  const back = 5.5 + tall * 1.7 + swim * 0.5;
   const up = 3.25 + tall * 1.35;
   const menuBack = 3.9 + tall * 1.5;
   const a = yaw + Math.PI * (1 - k);
   forward(a, v2);
-  const reach = menuBack + (back - menuBack) * k + (down ? Math.min(1.5, ending) : 0);
-  camShift += (-run.x * 0.38 - camShift) * Math.min(1, dt * 9);
+  const reach = menuBack + (back - menuBack) * k + (down ? Math.min(1.5, over) : 0);
+  camShift += (-now.x * 0.38 - camShift) * Math.min(1, dt * 9);
   const px = runner.root.position.x;
   const pz = runner.root.position.z;
-  bob += (Math.min(run.y, 3) * 0.3 - bob) * Math.min(1, dt * 8);
+  bob += (Math.min(now.y, 3) * 0.3 - bob) * Math.min(1, dt * 8);
   camAt.set(px - v2.x * reach, 1.5 + (up - 1.5) * k + bob, pz - v2.z * reach);
   forward(yaw, v2);
   lookAt.set(px + v2.x * 7.5 * k, 1.12 + 0.18 * k + bob * 0.6, pz + v2.z * 7.5 * k);
@@ -549,12 +871,20 @@ function tick(dt) {
   camera.lookAt(lookAt);
   camera.fov = 52 + tall * 15 + (k * Math.max(0, run.speed - 12)) * 0.45 + (run.ai > 0 ? 5 : 0);
   // On the start screen the scene steps aside for the title.
-  if (k < 1) camera.setViewOffset(W, H, W * 0.21 * (1 - k) * (1 - tall), -H * (0.13 + 0.08 * Math.min(1, Math.max(0, (820 - H) / 250))) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
+  const pole = (mode === 'watch' && rivals.get(eye.i)?.at) || again;
+  if (pole) {
+    // Seen from a camera on a pole. The picture moves up on a phone, where the card covers the lower part.
+    const at = mode === 'watch' ? v2.copy(rivals.get(eye.i).at).setY(rivals.get(eye.i).y + 1) : v2.set(px, Math.max(0.4, y + 0.9), pz);
+    const z = tape[tape.length - 1];
+    onPole(now.seg, now.d, at, dt, mode === 'over' && (z.state === 'wall' ? { d: Math.max(2, z.d - 9), x: z.x > 0 ? -1 : 1, y: 4.2 } : { d: z.d + 7.5, x: z.x > 0 ? -1 : 1, y: 3.4 }));
+    if (mode === 'over') camera.setViewOffset(W, H, W > H * 1.2 ? -W * 0.17 : 0, W > H * 1.2 ? 0 : H * 0.27, W, H); else if (camera.view) camera.clearViewOffset();
+  } else if (k < 1) camera.setViewOffset(W, H, W * 0.21 * (1 - k) * (1 - tall), -H * (0.13 + 0.08 * Math.min(1, Math.max(0, (820 - H) / 250))) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
   camera.updateProjectionMatrix();
+  life.step(dt * (mode === 'paused' ? 0 : 1), px, pz, yaw, clock);
   world.follow(px, pz, clock);
   sky.step(dt, yaw);
   forward(yaw, v2);
-  sky.follow(px, pz, v2.x * k, v2.z * k);
+  sky.follow(px, pz, pole ? 0 : v2.x * k, pole ? 0 : v2.z * k);
   sky.dome.position.copy(camera.position);
   if (lens) {
     const f = lens.out.uniforms;
@@ -562,6 +892,27 @@ function tick(dt) {
     f.rush.value = rush;
     f.time.value = clock % 7;
     f.flash.value = Math.max(0, f.flash.value - dt * 1.8);
+  }
+}
+// Rocks that block the bridge come down from the sky just before he gets there.
+function meteors() {
+  if (chapterOf(run.seg.ci).id !== 'space' || mode === 'over') return;
+  for (let i = run.i; i < Math.min(run.segs.length, run.i + 2); i += 1) {
+    const s = run.segs[i];
+    if (chapterOf(s.ci).id !== 'space') break;
+    for (const o of s.obstacles) {
+      if (o.type !== 'B' || !o.mesh || o.gone || o.down) continue;
+      const far = o.d - run.d + (i > run.i ? run.seg.len : 0);
+      const h = Math.max(0, Math.min(1, (far - 27) / 17));
+      const m = o.mesh;
+      m.visible = h < 1;
+      m.position.set(o.x + h * h * 9, h * 26, -o.d - h * 12);
+      m.rotation.set(h * 5, 0, h * 3);
+      m.updateMatrix();
+      m.updateMatrixWorld(true);
+      if (h > 0 && h < 1 && Math.random() < 0.7) burst(m.getWorldPosition(v2), 1, ['#ff7a1a', '#ffd27a'], 2, 0.42);
+      if (h === 0) { o.down = true; if (far > 12) { burst(m.getWorldPosition(v2), 16, ['#ff7a1a', '#ffd27a', '#8a7f78'], 9, 0.3); shake = Math.max(shake, 0.22); if (mode === 'run') sound.play('rock'); } }
+    }
   }
 }
 let rush = 0;
@@ -587,6 +938,7 @@ let ratio = 1;
 function loop(now) {
   raf = 0;
   if (mode === 'paused' || mode === 'win' || document.hidden) return;
+  pad();
   const took = Math.min(250, now - last || 16);
   const dt = Math.min(0.05, took / 1000);
   last = now;
@@ -661,10 +1013,23 @@ function size() {
 }
 
 /* --------------------------------------------------------- controls -- */
+// A game controller: the stick or the arrows to move, A to jump, B to duck, Start for a break.
+let held = '';
+function pad() {
+  const g = navigator.getGamepads?.().find?.((q) => q?.connected);
+  if (!g) return;
+  const b = (i) => !!g.buttons[i]?.pressed;
+  const [x, y] = g.axes;
+  const what = b(14) || x < -0.55 ? 'left' : b(15) || x > 0.55 ? 'right' : b(12) || b(0) || y < -0.65 ? 'jump' : b(13) || b(1) || y > 0.65 ? 'slide' : b(9) ? 'pause' : '';
+  if (what !== held) { held = what; if (what === 'pause') { if (mode === 'run') pause(); } else if (what && mode === 'run' && (!race || performance.now() > race.start)) run.input(what); else if (b(0) && mode === 'over') $('#again').click(); }
+}
+
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide' };
 addEventListener('keydown', (e) => {
   if (e.target.matches?.('input')) return;
   if (e.code === 'KeyM') { $('#mute').click(); return; }
+  if (race && /^Digit[1-4]$/.test(e.code)) { social.room?.say(Number(e.code[5]) - 1); return; }
+  if (mode === 'watch' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { swap(e.code === 'ArrowLeft' ? 1 : -1); return; }
   if ((e.code === 'Escape' || e.code === 'KeyP') && (mode === 'run' || mode === 'paused')) { if (mode === 'run') pause(); else resume(); return; }
   if (mode !== 'run' || !KEYS[e.code] || (race && performance.now() < race.start)) return;
   e.preventDefault();
@@ -692,7 +1057,7 @@ view.addEventListener('pointerup', lift);
 view.addEventListener('pointercancel', lift);
 addEventListener('contextmenu', (e) => { if (e.target === view) e.preventDefault(); });
 
-function pause() { if (mode !== 'run' || (ending && !race)) return; show('paused'); $('#paused .restart').textContent = race ? 'יציאה מהמרוץ' : 'מההתחלה'; sound.stop(); $('#resume').focus({ preventScroll: true }); }
+function pause() { if (mode !== 'run' || (ending && !race)) return; show('paused'); $('#paused .restart').hidden = !!race; sound.stop(); $('#resume').focus({ preventScroll: true }); }
 function resume() { if (mode !== 'paused') return; show('run'); sound.wake(); if (!race || performance.now() > race.start) sound.start(); last = performance.now(); wake(); }
 
 $('#pause').addEventListener('click', pause);
@@ -701,18 +1066,61 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { pau
 const muteLook = () => $('#mute').setAttribute('aria-pressed', String(saved.mute));
 $('#mute').addEventListener('click', () => { saved.mute = !saved.mute; sound.setMuted(saved.mute); muteLook(); save(); $('#mute').blur(); });
 $('#play').addEventListener('click', () => begin());
+$('#go').addEventListener('click', () => begin());
+$('#daily').addEventListener('click', () => begin({ daily: true }));
 $('#endless').addEventListener('click', () => begin({ endless: true }));
+$('#tab-home').addEventListener('click', () => { tab('home'); pick(0); });
+$('#tab-solo').addEventListener('click', () => tab('solo'));
+$('#cam-prev').addEventListener('click', () => swap(-1));
+$('#cam-next').addEventListener('click', () => swap(1));
+$('#cam-home').addEventListener('click', () => social.leave());
+document.querySelectorAll('.to-home').forEach((b) => b.addEventListener('click', () => { if (race) social.leave(); else home(); }));
 $('#more').addEventListener('click', () => begin({ endless: true }, false));
-$('#again').addEventListener('click', () => (run.endless ? begin({ endless: true }, false) : begin(run.again(), false)));
-document.querySelectorAll('.restart').forEach((b) => b.addEventListener('click', () => { if (race) social.leave(); else begin({}, false); }));
-$('#share').addEventListener('click', async (e) => {
-  const text = `סיימתי את מירוץ החיים של אמיר שאול עם ${run.score.toLocaleString('en-US')} נקודות. תעקפו אותי?`;
-  const url = 'https://www.amirshaul.online/game';
+$('#again').addEventListener('click', () => (run.endless ? begin({ endless: true }, false) : daily ? begin({ daily: true }, false) : begin({ ...run.again(), worth: run.score }, false)));
+document.querySelectorAll('.restart').forEach((b) => b.addEventListener('click', () => { begin({ stage: setup.stage, daily: !!daily, endless: run.endless }, false); }));
+// A picture to send: he in front, the world behind him, the numbers on top.
+document.querySelectorAll('.shot').forEach((b) => b.addEventListener('click', async () => {
+  const label = b.textContent;
+  b.disabled = true;
+  b.textContent = 'מצלם...';
   try {
-    if (navigator.share) await navigator.share({ title: 'מירוץ החיים שלי', text, url });
-    else { await navigator.clipboard.writeText(`${text} ${url}`); e.target.textContent = 'הקישור הועתק'; }
-  } catch { /* closed without sharing */ }
-});
+    const c = chapterOf(run.seg.ci);
+    pose();
+    draw();
+    const file = new File([await resultCard(view, { score: run.score.toLocaleString('en-US'), line: run.state === 'win' ? 'סיימתי את כל ארבעת השלבים' : run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר בלי סוף` : daily ? `מסלול היום, עד ${c.title}` : `הגעתי עד ${c.title}`, note: 'תעקפו אותי?' })], 'mirutz-hahaim.jpg', { type: 'image/jpeg' });
+    const url = 'https://www.amirshaul.online/game';
+    if (touch.matches && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: `עשיתי ${run.score.toLocaleString('en-US')} נקודות במירוץ החיים של אמיר שאול. תעקפו אותי? ${url}` });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+    b.textContent = 'התמונה מוכנה';
+  } catch (e) { b.textContent = e.name === 'AbortError' ? label : 'לא הצליח, נסו שוב'; }
+  b.disabled = false;
+  setTimeout(() => { b.textContent = label; }, 2600);
+  last = performance.now();
+  wake();
+}));
+// He turns round for the picture.
+function pose() {
+  const seg = tape.length ? tape[Math.max(0, tape.length - 60)].seg : run.seg;
+  const h = (seg.heading * Math.PI) / 2;
+  const d = tape.length ? tape[Math.max(0, tape.length - 60)].d : run.d;
+  onRoad(d, 0, 0, v1, seg);
+  runner.root.position.set(v1.x, 0, v1.z);
+  runner.root.rotation.y = h + Math.PI;
+  runner.root.visible = true;
+  foot.position.set(v1.x, 0.016, v1.z);
+  monster.root.visible = false;
+  monster.shadow.visible = false;
+  for (const r of rivals.values()) { r.runner.root.visible = false; r.ring.visible = false; r.tag.visible = false; }
+  for (let i = 0; i < 30; i += 1) runner.animate(0.05, { speed: 0, y: 0, vy: 0, slide: 0, lean: 0, state: 'run', hurt: 0, menu: true, t: clock });
+  if (camera.view) camera.clearViewOffset();
+  forward(h, v2);
+  camera.position.set(v1.x - v2.x * 3.6 + v2.z * 0.7, 1.35, v1.z - v2.z * 3.6 - v2.x * 0.7);
+  camera.fov = W < H ? 46 : 34;
+  camera.lookAt(v1.x, 0.98, v1.z);
+  camera.updateProjectionMatrix();
+  sky.dome.position.copy(camera.position);
+  sky.follow(v1.x, v1.z, 0, 0);
+}
 
 /* ------------------------------------------------------------- start -- */
 const api = { auto: false, still: import.meta.env.DEV && location.hash.includes('still') };
@@ -721,7 +1129,7 @@ const api = { auto: false, still: import.meta.env.DEV && location.hash.includes(
 function rehearse() {
   const s = new THREE.Scene();
   const g = new Kit();
-  const all = [...new Set(Object.values(PLACE).flatMap((p) => p.needs)), 'gloss', 'chrome', 'rubber', 'glass', 'sign', 'glow', 'shade', 'mark'];
+  const all = [...new Set(Object.values(PLACE).flatMap((p) => p.needs)), 'ray', 'jelly', 'gloss', 'chrome', 'rubber', 'glass', 'sign', 'glow', 'shade', 'mark'];
   all.forEach((n) => g.box(n, 0, 0, 0, 0.1, 0.1, 0.1));
   [...g.meshes(), ...samples()].forEach((m) => s.add(m));
   gl.setRenderTarget(lens ? lens.main : null);
@@ -759,6 +1167,9 @@ async function boot() {
   runner.root.scale.setScalar(1.08);
   monster = new Monster();
   crowd = new Crowd(scene, [0, 3, 5][level]);
+  life = new Life(scene, level);
+  player = new Player(saved, save, { toast: (html) => toast(html, 'ch gift', 3200), sound: () => sound.play('medal'), hat: (h) => runner.hat(h) });
+  runner.hat(saved.hat);
   const c = new Kit();
   c.cyl('chrome', 0, 0, 0, 0.22, 0.05, { rx: Math.PI / 2, c: '#ffb52e', n: 24 });
   c.shape('chrome', new THREE.TorusGeometry(0.22, 0.037, 8, 26), 0, 0, 0, { c: '#ffc34a' });
@@ -791,19 +1202,17 @@ async function boot() {
     button.addEventListener('click', () => location.reload(), { once: true, capture: true });
     return;
   }
-  fresh({ from: 0, tutorial: !saved.seen });
+  fresh({ from: 0, stage: 0, tutorial: !saved.seen });
   await runner.dress('school');
   tick(0.016);
   await step(Promise.race([rehearse(), new Promise((ok) => { setTimeout(ok, 6000); })]));
   clearInterval(pump);
   while (prep());
-  if (saved.best) { $('#best').hidden = false; $('#best').textContent = `השיא שלכם: ${saved.best.toLocaleString('en-US')}`; }
-  $('#endless').hidden = !saved.won;
   social = new Social(game);
-  $('#friends').disabled = false;
+  for (const q of ['#friends', '#tab-solo', '#medals', '#closet']) $(q).disabled = false;
   button.disabled = false;
   button.textContent = 'מתחילים לרוץ';
-  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, info: () => gl.info, pace: () => ({ beat, mean, rung, settled, scale, ratio }), sound, social, rivals, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
+  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, home, pick, tab, watch, swap, pose, player, life, eye, saved, haunt, tape: () => tape, race: () => race, ghost: () => ghost, setRivals, info: () => gl.info, pace: () => ({ beat, mean, rung, settled, scale, ratio }), sound, social, rivals, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
   last = performance.now();
   tick(0.016);
   draw();
