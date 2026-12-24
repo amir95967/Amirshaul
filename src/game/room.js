@@ -180,6 +180,9 @@ export class Meeting {
   // For how long nobody at all has been heard, in seconds.
   get alone() { return (Date.now() - (this.quiet || Date.now())) / 1000; }
 
+  // The same when it is not because all of them have said goodbye: then the fault may be on this side.
+  get deaf() { return this.alone > 8 && !!this.race?.m.some((id) => id !== this.id && !this.out.has(id) && this.folk.get(id) && !this.folk.get(id).gone); }
+
   /* ---- what only the host may do ---- */
   kick(id) { if (!this.hosting || id === this.id) return; this.bus.say('m', { t: 'kick', id }); this.ban([id]); this.hello(); }
 
@@ -270,7 +273,7 @@ export class Meeting {
     if (!race || race.done) return;
     race.table = this.order(race);
     const some = race.table.some((x) => x.in);
-    const cut = this.alone > 8;
+    const cut = this.deaf;
     // Hearing nobody means that the fault may be here: wait before calling everybody else gone.
     const over = race.m.every((id) => race.ends[id] !== undefined || this.lost(id)) && (!cut || this.alone * 1000 > ALONE);
     if ((some && over) || (race.first && performance.now() - race.first > this.cap * 1000)) this.conclude();
@@ -282,7 +285,7 @@ export class Meeting {
     race.done = true;
     race.over = performance.now();
     race.table = this.order(race, sheet);
-    race.cut = !sheet && this.alone > 8 && race.m.length > 1;
+    race.cut = !sheet && this.deaf;
     this.closing?.(race);
     if (!sheet) { const d = { r: race.r, t: this.sheet(race), ago: 0 }; this.bus.say('m', { t: 'done', r: race.r, d }); }
     this.hello();

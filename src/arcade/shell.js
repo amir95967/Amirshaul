@@ -150,7 +150,7 @@ class Shell {
   }
 
   // The start screen covers part of the picture: what matters moves to the part that is left.
-  aside() { const { stage } = this; stage.shift = this.mode === 'menu' ? (stage.tall ? [0, 0.01] : [0.245, 0]) : this.mode === 'over' && !stage.tall ? [0.2, 0] : null; }
+  aside() { const { stage } = this; stage.shift = this.mode === 'menu' ? (stage.tall ? [0, 0.01] : [0.245, 0]) : this.mode === 'watch' ? (stage.tall ? [0, 0.13] : stage.H < 520 ? [-0.17, 0.04] : null) : this.mode === 'over' ? (stage.tall ? [0, 0.23] : [-0.17, 0]) : null; }
 
   // Alone, on a stage of one's choice.
   solo(level) {
@@ -440,7 +440,7 @@ class Shell {
     const { room } = this;
     if (!room?.id || !room.open) return;
     const { race } = room;
-    $('#net').hidden = !(room.racing && room.alone > 7);
+    $('#net').hidden = !(room.racing && room.deaf);
     if (room.racing && !this.done && (this.mode === 'run' || this.mode === 'paused')) return;
     if (race?.done && !this.done) { this.done = true; this.game.hush?.(); }
     if (race && !race.done && this.set && !this.set.solo && this.done) { this.watching(); return; }
@@ -668,7 +668,7 @@ class Shell {
       try { view.setPointerCapture(e.pointerId); } catch { /* made up in a test */ }
       const t = { id: e.pointerId, ...spot(e), x0: e.clientX, y0: e.clientY, t0: performance.now(), type: e.pointerType, path: [[e.clientX, e.clientY, performance.now()]] };
       const zone = this.game.stick;
-      if (zone && e.pointerType !== 'mouse' && ![...this.touches.values()].some((q) => q.stick) && (zone === 'any' || e.clientX < this.stage.W * 0.45)) { t.stick = true; const s = $('#stick'); s.hidden = false; s.style.left = `${t.x0}px`; s.style.top = `${t.y0}px`; s.firstChild.style.transform = ''; }
+      if (typeof zone === 'string' && e.pointerType !== 'mouse' && ![...this.touches.values()].some((q) => q.stick) && (zone === 'any' || e.clientX < this.stage.W * 0.45)) { t.stick = true; const s = $('#stick'); s.hidden = false; s.style.left = `${t.x0}px`; s.style.top = `${t.y0}px`; s.firstChild.style.transform = ''; }
       this.touches.set(e.pointerId, t);
       if (!t.stick) this.game.down?.(t);
     });

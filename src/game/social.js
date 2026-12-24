@@ -224,7 +224,7 @@ export class Social {
     const all = room.players;
     const { race } = room;
     this.game.rivals(all.filter((p) => p.i !== room.me && !p.fresh));
-    this.game.alone?.(room.racing && room.alone > 7);
+    this.game.alone?.(room.racing && room.deaf);
     if (room.racing && !this.game.finished()) return;
     if (race?.done) this.game.halt(race.table[0]?.id === room.id);
     // Out of the race, or home first: the others can be watched until they are done as well.

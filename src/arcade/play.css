@@ -49,3 +49,5 @@ body[data-tab=solo] #name { font-size: min(6.4vw, 13svh); }
   body:has(.pad) #hint { bottom: calc(var(--b) + 104px); }
 }
 @media (max-height: 460px) and (min-aspect-ratio: 1/1) { .pull { top: 61%; height: 56svh; } body:has(.pad) #hint { max-width: 44vw; font-size: 15px; padding: 8px 16px; bottom: calc(var(--b) + 10px); } body:has(#toast .ch) #rivals { opacity: 0; } body[data-game=dark] #hint { right: 340px; left: 16px; margin: 0 0 0 auto; max-width: none; width: fit-content; } #rivals span { max-width: 5.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+/* Four numbers stay in one row */
+#over .sums:has(:nth-child(4)) { gap: 6px clamp(12px, 1.3vw, 22px); } #over .sums:has(:nth-child(4)) dd { font-size: 27px; } @media (max-aspect-ratio: 1/1) { #over .sums:has(:nth-child(4)) dd { font-size: clamp(19px, 5.9vw, 32px); } #over .sums:has(:nth-child(4)) dt { font-size: 13.5px; } }

@@ -29,7 +29,7 @@ export default class Pool {
     mat('oak').roughness = 0.75;
     this.room();
     this.balls = Array.from({ length: 16 }, (_, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 28), breathe(new THREE.MeshStandardMaterial({ map: skin(i), roughness: 0.07, metalness: 0, envMapIntensity: 1.5 }))); m.castShadow = true; m.receiveShadow = true; stage.scene.add(m); return m; });
-    this.stick();
+    this.cueStick();
     this.lines();
     this.amir = await stage.man('kali');
     this.sparks = new Sparks(stage.scene, 60);
@@ -113,7 +113,7 @@ export default class Pool {
     this.lights.forEach((l, i) => { l.position.z = (i ? 0.62 : -0.62) * this.spread; l.target.position.z = l.position.z * 1.1; l.intensity = 11 * this.spread; });
   }
 
-  stick() {
+  cueStick() {
     const k = new Kit();
     // From the tip backwards, along +z
     k.cyl('gloss', 0, 0, 0.012, 0.0063, 0.02, { rx: Math.PI / 2, c: '#2f6ea8', n: 12 });

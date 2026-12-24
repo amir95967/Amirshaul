@@ -317,7 +317,7 @@ export default class Golf {
     if (!this.set.solo) shell.board([[this.set.me, count(this.total, 'חבטה אחת', 'חבטות')], ...this.others.map((q) => [q.i, `${count(q.total, 'חבטה אחת', 'חבטות')} · גומה ${Math.max(1, q.h % 3 + 1)}`])]);
   }
 
-  get total() { return this.scores.reduce((a, b) => a + b, 0) + (this.phase === 'in' || this.phase === 'end' ? 0 : this.strokes); }
+  get total() { return this.scores.reduce((a, b) => a + b, 0) + (/^(in|end|watch)$/.test(this.phase) ? 0 : this.strokes); }
 
   sink(gave) {
     const { par, cup } = HOLES[this.n];
@@ -414,7 +414,9 @@ export default class Golf {
     if (!this.drag) this.look0 += turnTo(this.look0, this.face) * Math.min(1, dt * 2.6);
     const a = this.look0;
     this.lift = (this.lift || 0) + ((this.high ? 1 : 0) - (this.lift || 0)) * Math.min(1, dt * 4);
-    const far = mix(tall ? 2.5 : 2.3, tall ? 5.4 : 4.6, this.lift);
+    // Once the ball is in, the eye goes up to whoever is dancing by the flag.
+    this.rise = (this.rise || 0) + ((/^(in|end)$/.test(this.phase) ? 1 : 0) - (this.rise || 0)) * Math.min(1, dt * 3);
+    const far = mix(tall ? 2.5 : 2.3, tall ? 5.4 : 4.6, this.lift) + this.rise * 0.9;
     const up = mix(tall ? 1.75 : 1.35, tall ? 7.6 : 5.6, this.lift);
     this.eye ??= new THREE.Vector3(b.x, b.y, b.z);
     this.eye.lerp(v3.set(b.x, Math.max(b.y, -0.4), b.z), Math.min(1, dt * 6));
@@ -425,7 +427,7 @@ export default class Golf {
     const ez = mix(this.eye.z, h.cup[1], k);
     const ey = mix(this.eye.y, course.ground(...h.cup).y, k);
     camera.position.set(ex - Math.sin(a) * far, ey + up, ez - Math.cos(a) * far);
-    camera.lookAt(ex + Math.sin(a) * mix(1.5, 1, this.lift), ey + 0.1, ez + Math.cos(a) * mix(1.5, 1, this.lift));
+    camera.lookAt(ex + Math.sin(a) * mix(1.5, 1, this.lift), ey + 0.1 + this.rise * 0.62, ez + Math.cos(a) * mix(1.5, 1, this.lift));
     camera.fov = this.stage.fov(tall ? 58 : 48, 32);
     if (x1 < x0 || z1 < z0) camera.fov = 50;
   }

@@ -523,7 +523,7 @@ export default class Ski {
     const j = this.shake * 0.22 + (k.v / 36) ** 2 * 0.012 + near * 0.05;
     camera.position.set(cx + (Math.random() - 0.5) * j, k.y + v.h + (Math.random() - 0.5) * j, -cs);
     camera.lookAt(k.x + Math.sin(v.a) * 9, k.y + (S.land(k.s + 9, k.x) - S.land(k.s, k.x)) * 0.75 + 0.95, -k.s - 9);
-    camera.rotateZ(-k.lean * 0.12);
+    camera.rotateZ(-(k.lean || 0) * 0.12);
     camera.fov = this.stage.fov(55 + smooth(12, 36, k.v) * 15, 46);
     if (this.stage.lens) this.stage.lens.out.uniforms.rush.value = this.stage.level > 1 ? smooth(18, 38, k.v) * 0.42 : 0;
     this.stage.focus(k.x, k.y - 2, -k.s - 12);

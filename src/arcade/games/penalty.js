@@ -508,9 +508,10 @@ export default class Penalty {
 
   moves() { /* everything that matters arrives as a fact */ }
 
+  // What comes before its time is kept: the next kick, or the first one when the other side has begun a moment earlier.
   fact(i, e) {
-    if (e.n > this.n || (e.n === this.n && this.phase === 'after')) { if (e.n > this.n) this.later.set(e.n, [...(this.later.get(e.n) || []), [i, e]]); return; }
-    if (e.n < this.n) return;
+    if (e.n < this.n || (e.n === this.n && this.phase === 'after')) return;
+    if (e.n > this.n || this.phase === 'wait') { this.later.set(e.n, [...(this.later.get(e.n) || []), [i, e]]); return; }
     if (e.t === 'kick' && i === this.kicker && this.phase === 'aim' && Array.isArray(e.s)) { const [x, y, time, bend] = e.s.map(Number); this.strike({ x: clamp(x, -9, 9), y: clamp(y, BALL, 6), time: clamp(time, 0.4, 1), bend: clamp(bend, -1.5, 1.5) }); } else if (e.t === 'dive' && i === this.keeper && Array.isArray(e.d)) this.dive = { x: clamp(e.d[0], -3.2, 3.2), y: clamp(e.d[1], 0.2, 2.5), at: clamp(e.d[2], -9, 1.5) }; else if (e.t === 'res' && i === this.keeper) this.result = { goal: e.g === 1, out: e.o === 1, post: e.p === 1 }; else if (e.t === 'skip') this.skip();
   }
 
