@@ -306,3 +306,4 @@ body[data-mode=over] #toast { top: calc(var(--t) + 40px) !important; }
 @media (hover: hover) { #over .big:hover:not(:disabled) { background: var(--w); color: var(--ink); border-color: var(--w); } #over .line:hover { background: var(--ink); color: var(--w); } }
 .way li { font-size: 14px; } .wire { height: 12px; }
 @media (min-aspect-ratio: 1/1) and (max-width: 1100px) and (min-height: 461px) { .screen > div { width: min(44vw, 660px); margin-inline-start: 8px; } #tabs button { font-size: 14px; } #stages b { font-size: 20px; } #stages span { display: none; } }
+body.idle, body.idle *, body.idle *::before, body.idle *::after { animation: none !important; transition: none !important; }
