@@ -243,20 +243,20 @@ body[data-card=closet] #menu::before, body[data-card=closet] #menu > * { opacity
 }
 @media (max-width: 560px) { .way li:not(.now) { display: none; } .way li { font-size: 14px; } .rows li { gap: 8px; padding-inline: 10px; } }
 @media (max-width: 400px) { .card { padding-inline: 18px; } form.name { grid-template-columns: 1fr; } .rows small { font-size: 13.5px; } .rows em { font-size: 19px; } #room h2, #board h2 { font-size: 36px; } }
-@media (max-width: 345px) { #board .rows small { display: none; } }
+@media (max-width: 345px) { .says button { font-size: 13.5px; } #board .rows small { display: none; } }
 @media (max-aspect-ratio: 1/1) and (max-height: 620px) { #t-home > p { display: none; } .screen::before { height: calc(40px + 92px + 1.5 * min(21vw, 12svh)); } }
+@media (min-aspect-ratio: 1/1) and (min-height: 461px) and (max-height: 780px) { h1 { font-size: min(11vw, 14.5svh); } #tabs, #stages { margin-top: 14px; } .screen p { margin-top: 12px; } #t-home .big, #t-solo .big { margin-top: 12px; min-height: 62px; } .screen .how { margin-top: 10px; } }
 /* Phones held sideways */
 @media (max-height: 460px) {
   h1 { font-size: min(11vw, 25svh); }
   h1 span { display: inline; }
   .screen p { margin-top: 10px; font-size: 16px; }
   .screen .acts { margin-top: 12px; }
-  .screen > div { width: min(50vw, 520px); }
   .screen .acts { gap: 7px; }
   .screen .big { min-height: 48px; font-size: 19px; padding: 0 22px; }
   .screen .line { min-height: 44px; font-size: 15.5px; padding: 0 12px; border-width: 2px; }
   .screen .how, #t-home > p { display: none; }
-  #tabs { margin-top: 10px; } #tabs button { grid-auto-flow: column; place-content: center; align-items: center; min-height: 44px; font-size: 14px; padding: 0 6px; gap: 5px; } #tabs svg { width: 18px; height: 18px; }
+  #tabs { margin-top: 10px; } #tabs button { grid-auto-flow: column; place-content: center; align-items: center; min-height: 44px; font-size: 14px; padding: 0 6px; gap: 5px; } #tabs svg { display: none; } .screen > div { width: min(44vw, 480px); }
   #t-home .big, #t-solo .big { margin-top: 10px; } .me { margin-top: 8px; } #medals { min-height: 44px; padding: 4px 12px; } #rank { font-size: 16px; } #rank-to { font-size: 13.5px; }
   #stages { margin-top: 8px; } #stages button { min-height: 66px; padding: 6px 8px; } #stages b { font-size: 18px; } #stages span { display: none; } body[data-tab=solo] h1 { font-size: 34px; }
   #cam-who { inset-inline: auto var(--s); width: min(300px, 44vw); } #cam-who .line { flex: 1 1 40%; min-height: 44px; } .says { grid-template-columns: 1fr 1fr; } body[data-mode=watch] #talks { bottom: var(--b); }

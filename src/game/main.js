@@ -428,7 +428,7 @@ function finish() {
   $('#o-p').textContent = run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר של ריצה.` : daily ? `מסלול היום, עד ${c.title}.${record ? ' שיא אישי!' : ''}` : `הגעתם איתי עד ${c.title}.${record ? ' שיא אישי!' : ''}`;
   sums($('#over .sums'), lines);
   social.offer('#over', story, info);
-  $('#again').textContent = run.endless ? 'עוד ריצה' : daily ? 'עוד ניסיון במסלול היום' : run.ci !== STAGES[run.stage].from ? 'ממשיכים מאותה תחנה' : 'קמים וממשיכים';
+  $('#again').textContent = run.endless ? 'עוד ריצה' : daily ? 'עוד ניסיון במסלול היום' : run.ci !== STAGES[run.stage].from ? 'ממשיכים מאותה תחנה' : run.stage ? 'שוב מתחילת השלב' : 'קמים וממשיכים';
   $('#over .restart').hidden = run.endless || !!daily;
   eye.cam = null;
   show('over');
@@ -818,14 +818,14 @@ function tick(dt) {
   if (now.state === 'fell') y -= style === 'drift' ? Math.min(over * over * 5 + over * 2, 14) : Math.min(over * over * 22 + over * 3, 14);
   const d = now.state === 'win' ? now.d + Math.min(2.2, over * 7) : now.d + now.speed * more;
   onRoad(d, now.x + (again ? 0 : run.vx * more), 0, v1, now.seg);
-  runner.root.visible = mode !== 'watch';
+  runner.root.visible = mode !== 'watch' && run.state !== 'watch';
   runner.root.position.set(v1.x, y, v1.z);
   runner.root.rotation.y = face;
   lean *= Math.exp(-dt * 5);
   runner.animate(dt * (mode === 'run' ? slowmo : again ? 0.7 : 1), { speed: mode === 'menu' ? 0 : down && now.state !== 'win' ? 0 : now.speed, y: now.y, vy: now.vy, slide: now.slide, lean: now.lean, state: now.state === 'watch' ? 'run' : now.state, hurt: down ? 0 : now.hurt, menu: mode === 'menu', t: clock, style });
   foot.position.set(v1.x, 0.016, v1.z);
   foot.scale.setScalar(Math.max(0.3, 1 - now.y * 0.22) * (now.slide > 0 || (style === 'swim' && mode !== 'menu') ? 1.5 : 1));
-  foot.visible = now.state !== 'fell' && mode !== 'watch';
+  foot.visible = now.state !== 'fell' && runner.root.visible;
   if (mode === 'run' && ending < 0.9) {
     tape.push({ ...now, t: clock, ending, gap });
     while (tape[0].t < clock - 3.3 - ending) tape.shift();
@@ -900,7 +900,7 @@ function tick(dt) {
     const z = tape[tape.length - 1];
     onPole(now.seg, now.d, at, dt, mode === 'over' && (z.state === 'wall' ? { d: Math.max(2, z.d - 9), x: z.x > 0 ? -1 : 1, y: 4.2 } : { d: z.d + 7.5, x: z.x > 0 ? -1 : 1, y: 3.4 }));
     if (mode === 'over') camera.setViewOffset(W, H, W > H * 1.2 ? -W * 0.17 : 0, W > H * 1.2 ? 0 : H * 0.27, W, H); else if (W < H) camera.setViewOffset(W, H, 0, H * 0.1, W, H); else if (camera.view) camera.clearViewOffset();
-  } else if (k < 1) camera.setViewOffset(W, H, W * 0.21 * (1 - k) * (1 - tall), -H * (0.13 + (document.body.dataset.tab === 'solo' ? 0.13 : 0) + 0.08 * Math.min(1, Math.max(0, (820 - H) / 250))) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
+  } else if (k < 1) camera.setViewOffset(W, H, W * 0.21 * (1 - k) * (1 - tall), -H * (0.13 + (document.body.dataset.card === 'closet' ? 0.17 : document.body.dataset.tab === 'solo' ? 0.13 : 0) + 0.08 * Math.min(1, Math.max(0, (820 - H) / 250))) * (1 - k) * tall, W, H); else if (camera.view) camera.clearViewOffset();
   camera.updateProjectionMatrix();
   life.step(dt * (mode === 'paused' ? 0 : 1), px, pz, yaw, clock);
   world.follow(px, pz, clock);
@@ -1084,7 +1084,7 @@ function resume() { if (mode !== 'paused') return; show('run'); sound.wake(); if
 
 $('#pause').addEventListener('click', pause);
 $('#resume').addEventListener('click', resume);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); sound.stop(); } else { last = performance.now(); if (mode === 'run') sound.start(); wake(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); sound.stop(); } else { last = performance.now(); if (mode === 'run' || mode === 'watch') sound.start(); wake(); } });
 const muteLook = () => $('#mute').setAttribute('aria-pressed', String(saved.mute));
 $('#mute').addEventListener('click', () => { saved.mute = !saved.mute; sound.setMuted(saved.mute); muteLook(); save(); $('#mute').blur(); });
 $('#play').addEventListener('click', () => begin());
@@ -1107,9 +1107,9 @@ document.querySelectorAll('.shot').forEach((b) => b.addEventListener('click', as
   b.textContent = 'מצלם...';
   try {
     const c = chapterOf(run.seg.ci);
-    pose();
+    const back = pose();
     draw();
-    const file = new File([await resultCard(view, { score: run.score.toLocaleString('en-US'), line: run.state === 'win' ? 'סיימתי את כל ארבעת השלבים' : run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר בלי סוף` : daily ? `מסלול היום, עד ${c.title}` : `הגעתי עד ${c.title}`, note: 'תעקפו אותי?' })], 'mirutz-hahaim.jpg', { type: 'image/jpeg' });
+    const file = new File([await resultCard(view, { score: run.score.toLocaleString('en-US'), line: run.state === 'win' ? 'סיימתי את כל ארבעת השלבים' : run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר בלי סוף` : daily ? `מסלול היום, עד ${c.title}` : `הגעתי עד ${c.title}`, note: 'תעקפו אותי?' }).finally(back)], 'mirutz-hahaim.jpg', { type: 'image/jpeg' });
     const url = 'https://www.amirshaul.online/game';
     if (touch.matches && navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], text: `עשיתי ${run.score.toLocaleString('en-US')} נקודות במירוץ החיים של אמיר שאול. תעקפו אותי? ${url}` });
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
@@ -1124,7 +1124,10 @@ document.querySelectorAll('.shot').forEach((b) => b.addEventListener('click', as
 function pose() {
   const seg = tape.length ? tape[Math.max(0, tape.length - 60)].seg : run.seg;
   const h = (seg.heading * Math.PI) / 2;
-  const d = tape.length ? tape[Math.max(0, tape.length - 60)].d : run.d;
+  // A place with road ahead of him and nothing in the way
+  const d = Math.max(4, Math.min(tape.length ? tape[Math.max(0, tape.length - 60)].d : run.d, seg.len - 46));
+  const near = [...seg.obstacles, ...seg.items].filter((o) => o.mesh?.visible && Math.abs(o.d - d + 0.5) < 5);
+  near.forEach((o) => { o.mesh.visible = false; });
   onRoad(d, 0, 0, v1, seg);
   runner.root.position.set(v1.x, 0, v1.z);
   runner.root.rotation.y = h + Math.PI;
@@ -1136,12 +1139,18 @@ function pose() {
   for (let i = 0; i < 30; i += 1) runner.animate(0.05, { speed: 0, y: 0, vy: 0, slide: 0, lean: 0, state: 'run', hurt: 0, menu: true, t: clock });
   if (camera.view) camera.clearViewOffset();
   forward(h, v2);
-  camera.position.set(v1.x - v2.x * 3.6 + v2.z * 0.7, 1.35, v1.z - v2.z * 3.6 - v2.x * 0.7);
-  camera.fov = W < H ? 46 : 34;
-  camera.lookAt(v1.x, 0.98, v1.z);
+  // He stands on the left, so that the title has room beside his head.
+  camera.position.set(v1.x - v2.x * 3.6 + v2.z * 0.25, 1.35, v1.z - v2.z * 3.6 - v2.x * 0.25);
+  // The card shows the middle of the picture; he has to fit into that part from head to foot.
+  const part = Math.min(1, (1010 / 1080) * (W / H));
+  camera.fov = Math.min(110, (Math.atan(1.22 / 3.67 / part) * 360) / Math.PI);
+  camera.lookAt(v1.x - v2.z * 0.52, 0.86, v1.z + v2.x * 0.52);
   camera.updateProjectionMatrix();
   sky.dome.position.copy(camera.position);
+  // The light comes from behind the camera for once.
+  sky.dir.set(-sky.dir.x, sky.dir.y, -sky.dir.z);
   sky.follow(v1.x, v1.z, 0, 0);
+  return () => near.forEach((o) => { o.mesh.visible = true; });
 }
 
 /* ------------------------------------------------------------- start -- */
@@ -1234,7 +1243,7 @@ async function boot() {
   for (const q of ['#friends', '#tab-solo', '#medals', '#closet']) $(q).disabled = false;
   button.disabled = false;
   button.textContent = 'מתחילים לרוץ';
-  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, home, pick, tab, watch, swap, pose, player, life, eye, saved, haunt, tape: () => tape, race: () => race, ghost: () => ghost, setRivals, info: () => gl.info, pace: () => ({ beat, mean, rung, settled, scale, ratio }), sound, social, rivals, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
+  if (import.meta.env.DEV) window.__game = Object.defineProperties(Object.assign(api, { tick, begin, fresh, show: draw, prep, home, pick, tab, watch, swap, pose, player, life, eye, saved, haunt, fake: (on) => { race = on ? { start: 0, done: true, over: false, mine: 0.05 } : null; }, tape: () => tape, race: () => race, ghost: () => ghost, setRivals, info: () => gl.info, pace: () => ({ beat, mean, rung, settled, scale, ratio }), sound, social, rivals, camera, scene, runner, crowd, world, sky, THREE }), { run: { get: () => run }, mode: { get: () => mode }, lens: { get: () => lens } });
   last = performance.now();
   tick(0.016);
   draw();

@@ -234,7 +234,7 @@ function jewels(root, bones, id) {
     a.attach(m);
   }
   if (id !== 'school') return;
-  const pts = Array.from({ length: 24 }, (_, i) => { const t = (i / 24) * TAU; const k = (0.5 + 0.5 * Math.cos(t)) ** 1.4; return new THREE.Vector3(0.088 * Math.sin(t) * (1 - 0.18 * k), 1.525 - 0.125 * k, -0.018 + 0.078 * Math.cos(t) + 0.062 * k); });
+  const pts = Array.from({ length: 24 }, (_, i) => { const t = (i / 24) * TAU; const k = (0.5 + 0.5 * Math.cos(t)) ** 1.4; return new THREE.Vector3(0.083 * Math.sin(t) * (1 - 0.1 * k), 1.545 - 0.052 * k, -0.012 + 0.074 * Math.cos(t) + 0.024 * k); });
   const chain = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 48, 0.0021, 5, true), gold);
   root.add(chain);
   chain.updateMatrixWorld(true);
@@ -282,11 +282,19 @@ function gear(root, bones, id) {
   }
   if (id === 'sea') {
     const h = new Kit();
-    h.shape('rubber', new THREE.TorusGeometry(0.066, 0.013, 10, 30), 0, 1.693, 0.118, { s: [1.12, 0.62, 1.5], c: '#ffbe14' });
-    h.shape('rubber', new THREE.TorusGeometry(0.1, 0.009, 6, 34), 0, 1.7, 0.025, { rx: Math.PI / 2 - 0.05, s: [0.9, 1.1, 2.2], c: '#15171a' });
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.068, 24, 14), bubble);
-    lens.position.set(0, 1.693, 0.112);
-    lens.scale.set(1.1, 0.6, 0.42);
+    // The mask follows the face: a yellow frame, a black skirt behind it, a strap around the back of the head
+    const rim = (k, back) => Array.from({ length: 28 }, (_, q) => { const a = (q / 28) * TAU; const c = Math.cos(a); const n = Math.sin(a); const x = 0.076 * k * Math.sign(c) * Math.abs(c) ** 0.62; const y = 0.04 * k * Math.sign(n) * Math.abs(n) ** 0.7; const dip = n < 0 ? Math.max(0, 1 - Math.abs(x) / 0.026) * 0.012 : 0; return [x + 0.004, 1.688 + y + dip, 0.153 - back - x * x * 6.2]; });
+    h.tube('gloss', rim(1, 0), 0.0072, { closed: true, steps: 84, n: 8, c: '#ffbe14' });
+    h.tube('rubber', rim(1.02, 0.014), 0.0105, { closed: true, steps: 84, n: 8, c: '#101113' });
+    h.tube('rubber', rim(1.04, 0.029), 0.0085, { closed: true, steps: 84, n: 8, c: '#101113' });
+    h.ball('rubber', 0.002, 1.655, 0.142, 0.021, 0.026, 0.021, { c: '#101113', n: 14 });
+    h.tube('rubber', [[-0.076, 1.69, 0.098], [-0.092, 1.697, 0.045], [-0.09, 1.705, -0.02], [-0.06, 1.71, -0.082], [0.004, 1.712, -0.1], [0.07, 1.71, -0.082], [0.102, 1.705, -0.02], [0.104, 1.697, 0.045], [0.084, 1.69, 0.098]], 0.0085, { c: '#101113', n: 8, steps: 60 });
+    const edge = rim(0.97, 0.001);
+    const pane = new THREE.BufferGeometry();
+    pane.setAttribute('position', new THREE.Float32BufferAttribute([0.004, 1.69, 0.156, ...edge.flat()], 3));
+    pane.setIndex(edge.flatMap((_, q) => [0, q + 1, ((q + 1) % edge.length) + 1]));
+    pane.computeVertexNormals();
+    const lens = new THREE.Mesh(pane, breathe(new THREE.MeshStandardMaterial({ color: '#8fe6ff', roughness: 0.03, metalness: 0.6, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide })));
     lens.renderOrder = 6;
     hang(root, head, [...h.meshes(), lens]);
     const b = new Kit();
@@ -326,8 +334,8 @@ export const HATS = {
     k.box('gloss', 0, 1.697, 0.134, 0.022, 0.008, 0.008, { c: '#141416', b: 0.002 });
   },
   crown(k) {
-    k.shape('chrome', new THREE.CylinderGeometry(0.098, 0.092, 0.036, 30, 1, true), 0, 1.79, 0.012, { s: [0.95, 1, 1.1], c: '#ffc34a' });
-    for (let q = 0; q < 9; q += 1) { const a = (q / 9) * Math.PI * 2; k.cyl('chrome', Math.sin(a) * 0.092, 1.83, 0.012 + Math.cos(a) * 0.106, 0.016, 0.055, { top: 0.002, c: '#ffc34a', n: 6 }); k.ball('glow', Math.sin(a) * 0.092, 1.862, 0.012 + Math.cos(a) * 0.106, 0.007, 0.007, 0.007, { c: q % 3 ? '#ffffff' : '#ff3b30', glow: 3, n: 7 }); }
+    k.shape('chrome', new THREE.CylinderGeometry(0.098, 0.092, 0.036, 30, 1, true), 0, 1.778, 0.012, { s: [0.88, 1, 1.02], c: '#ffc34a' });
+    for (let q = 0; q < 9; q += 1) { const a = (q / 9) * Math.PI * 2; k.cyl('chrome', Math.sin(a) * 0.085, 1.818, 0.012 + Math.cos(a) * 0.098, 0.016, 0.055, { top: 0.002, c: '#ffc34a', n: 6 }); k.ball('glow', Math.sin(a) * 0.085, 1.85, 0.012 + Math.cos(a) * 0.098, 0.007, 0.007, 0.007, { c: q % 3 ? '#ffffff' : '#ff3b30', glow: 3, n: 7 }); }
   },
   phones(k) {
     k.shape('gloss', new THREE.TorusGeometry(0.104, 0.011, 8, 28, Math.PI), 0, 1.71, 0.004, { s: [0.92, 1.18, 1], c: '#1b1d21' });
@@ -368,13 +376,15 @@ export class Runner {
       }
       jewels(root, bones, id);
       gear(root, bones, id);
+      // Hats are fitted on the resting shape, before the neck is set and the body moves.
+      root.updateMatrixWorld(true);
+      const top = new Map();
+      const plain = id !== 'space' && id !== 'sea';
+      for (const h of Object.keys(HATS)) if (plain) { const k = new Kit(); HATS[h](k); const g2 = new THREE.Group(); k.meshes().forEach((m) => { m.frustumCulled = false; g2.add(m); }); root.add(g2); g2.updateMatrixWorld(true); bones.Bip01_Head.attach(g2); g2.visible = false; top.set(h, g2); }
       const body = new Body(root);
       body.settle();
       const mixer = new THREE.AnimationMixer(root);
       const clip = (n) => { const a = mixer.clipAction(moves.animations.find((c) => c.name === n)); a.play(); a.weight = 0; return a; };
-      const top = new Map();
-      const plain = id !== 'space' && id !== 'sea';
-      for (const h of Object.keys(HATS)) if (plain) { const k = new Kit(); HATS[h](k); const g2 = new THREE.Group(); k.meshes().forEach((m) => { m.frustumCulled = false; g2.add(m); }); root.add(g2); g2.updateMatrixWorld(true); bones.Bip01_Head.attach(g2); g2.visible = false; top.set(h, g2); }
       const idle = clip('idle');
       const wave = clip('wave');
       idle.weight = 1;
