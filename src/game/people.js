@@ -38,7 +38,7 @@ const NAMES = [
   'spin', // around the body's own length
 ];
 const I = Object.fromEntries(NAMES.map((n, i) => [n, i]));
-const pose = (o = {}) => { const a = new Float32Array(NAMES.length); for (const k of Object.keys(o)) a[I[k]] = o[k]; return a; };
+export const pose = (o = {}) => { const a = new Float32Array(NAMES.length); for (const k of Object.keys(o)) a[I[k]] = o[k]; return a; };
 
 // Sprinting, by the share of the stride since that foot landed.
 const CYCLE = {
@@ -127,7 +127,7 @@ const CRASH = pose({ pitch: -66, bend: 26, nod: 24, y: -0.7, z: -0.5, hipL: 62, 
 const CHEER = { armL: 158, armR: 162, wideL: 24, wideR: 20, elbL: 18, elbR: 26, inL: 0, inR: 0, bend: -4, nod: -10, pitch: 1, twist: 0 };
 
 /* The joints of the model, and how to turn them in plain body directions. */
-class Body {
+export class Body {
   constructor(root) {
     this.b = {};
     root.updateMatrixWorld(true);
@@ -398,6 +398,9 @@ export class Runner {
 
   // On his feet again, as if nothing had happened.
   rise() { for (const k of Object.keys(this.w)) this.w[k] = 0; this.lean = 0; this.last = null; }
+
+  // A pose of one's own, by the names above; mix below 1 goes towards it.
+  act(o, mix = 1) { this.wear?.body.apply(o instanceof Float32Array ? o : pose(o), mix); }
 
   // What he wears on his head: a key of HATS, or nothing.
   hat(name = this.cap) { this.cap = name; for (const [k, g] of this.wear?.top || []) g.visible = k === name; }
