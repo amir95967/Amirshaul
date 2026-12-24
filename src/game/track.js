@@ -31,12 +31,14 @@ const ROWS = [
 export const HELP = ['shield', 'magnet', 'double'];
 
 export class Track {
-  constructor({ seed = 1, from = 0, endless = false, tutorial = false } = {}) {
+  // piece, start: where on the road of a chapter to begin, after getting up from a fall
+  constructor({ seed = 1, from = 0, piece = 0, start = 2, endless = false, tutorial = false } = {}) {
     this.r = rng(seed);
     this.endless = endless;
     this.tutorial = tutorial;
     this.chapter = from;
-    this.piece = 0;
+    this.piece = piece;
+    this.start = start;
     this.lap = 0;
     this.heading = 0; // quarter turns, +1 is left
     this.x = 0;
@@ -76,6 +78,7 @@ export class Track {
       return seg;
     }
 
+    if (this.id === 1) seg.first = true;
     // -1 left, +1 right. The road never doubles back on itself.
     seg.turn = this.heading === 0 ? (this.r() < 0.5 ? -1 : 1) : Math.sign(this.heading);
     this.fill(seg, c);
@@ -111,14 +114,16 @@ export class Track {
     const step = Math.max(15, seg.speed * (1.28 - k * 0.2) * (c.phys?.room || 1));
     const rows = [];
     if (this.tutorial && seg.id === 0) {
-      rows.push([30, 'LLL', 'jump'], [52, 'HHH', 'slide'], [74, '.BB', 'side']);
+      rows.push([42, 'LLL', 'jump'], [64, 'HHH', 'slide'], [86, '.BB', 'side']);
     } else {
       let d = seg.gate ? 30 : 19;
-      if (seg.id === 0) d = 32;
+      // A few quiet seconds to find one's feet, however fast this world is.
+      if (seg.first) d = this.start + (this.start > 2 ? 34 : Math.max(44, seg.speed * 3.6));
       for (; d < seg.len - 17; d += step * (0.92 + this.r() * 0.3)) rows.push([d, this.pick(k, c.solid)]);
     }
 
-    let from = seg.gate ? 16 : 9;
+    let from = seg.first ? this.start + 12 : seg.gate ? 16 : 9;
+    const wise = [].concat(c.ai).includes(seg.piece);
     let lane = this.lane;
     rows.forEach(([d, p, teach], i) => {
       const at = lane;
@@ -153,14 +158,16 @@ export class Track {
         const text = this.endless ? null : c.skills[seg.piece];
         const mid = d + 3.2;
         if (text) seg.items.push({ kind: 'skill', text, d: mid, x: lane * LANE, y: 1.35 });
-        else if (c.ai === seg.piece) seg.items.push({ kind: 'ai', d: mid, x: lane * LANE, y: 1.35 });
+        else if (wise) seg.items.push({ kind: 'ai', d: mid, x: lane * LANE, y: 1.35 });
       }
-      if (i === 0 && c.ai === seg.piece && (this.endless ? this.r() < 0.7 : c.skills[seg.piece])) {
+      if (i === 0 && wise && (this.endless ? this.r() < 0.7 : c.skills[seg.piece])) {
         seg.items.push({ kind: 'ai', d: d + step * 0.6, x: lane * LANE, y: 1.35 });
       }
       // Now and then a helping hand: a shield, a magnet, or double coins.
       if (i === 2 && this.r() < 0.55) seg.items.push({ kind: HELP[Math.floor(this.r() * HELP.length)], d: d + 4.2, x: lane * LANE, y: 1.35 });
     });
+    // Nothing in the way on what is left of this piece: its skill still waits there.
+    if (!rows.length && !this.endless && c.skills[seg.piece]) seg.items.push({ kind: 'skill', text: c.skills[seg.piece], d: Math.min(seg.len - 6, this.start + 14), x: 0, y: 1.35 });
     this.lane = lane;
   }
 }
