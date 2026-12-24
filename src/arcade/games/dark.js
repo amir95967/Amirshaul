@@ -40,7 +40,7 @@ export default class Dark {
     await stage.load(['rack', 'tiles', 'concrete', 'metal', 'paint', 'brick', 'canvas']);
     this.crowd = new Crowd(stage.scene, 3);
     this.amir = await amir(stage, 'kali');
-    this.lamp = new THREE.SpotLight('#fff1d8', 0, 30, 0.6, 0.7, 1.12);
+    this.lamp = new THREE.SpotLight('#fff1d8', 0, 30, 0.6, 0.7, 0.5);
     this.lamp.castShadow = stage.level > 0;
     this.lamp.shadow.mapSize.setScalar(stage.level === 2 ? 1536 : 768);
     this.lamp.shadow.camera.near = 0.25;
@@ -514,7 +514,7 @@ export default class Dark {
     if (Math.random() < dt * 9 * bad) this.blink = 0.04 + Math.random() * 0.1;
     this.blink = Math.max(0, (this.blink || 0) - dt);
     const full = this.o?.weak ? 0.45 + 0.55 * smooth(0, 0.5, this.power) : 1;
-    const want = on ? 165 * full * (this.blink > 0 ? 0.12 : 1) : 0;
+    const want = on ? 27 * full * (this.blink > 0 ? 0.12 : 1) : 0;
     this.lamp.intensity += (want - this.lamp.intensity) * Math.min(1, dt * 40);
     v1.set(0.17, -0.17, -0.66).applyQuaternion(camera.quaternion);
     this.lamp.position.copy(camera.position).add(p.me ? v1 : v1.multiplyScalar(0.2));
@@ -524,7 +524,7 @@ export default class Dark {
     this.lamp.target.position.copy(this.lamp.position).addScaledVector(v2, 8);
     this.lamp.target.updateMatrixWorld();
     const u = this.dust.material.uniforms;
-    u.eye.value.copy(camera.position); u.way.value.copy(v2); u.t.value = this.stage.clock; u.on.value = this.lamp.intensity / 165;
+    u.eye.value.copy(camera.position); u.way.value.copy(v2); u.t.value = this.stage.clock; u.on.value = this.lamp.intensity / 27;
     // The nearest broken server throws its red light into the passage.
     let best = null;
     let d = 1e9;
@@ -602,7 +602,7 @@ export default class Dark {
     camera.lookAt(px + dx, tall ? 1.18 : 1.1, pz + dz);
     camera.near = 0.06;
     camera.fov = this.stage.fov(tall ? 74 : 62, 46);
-    this.lamp.intensity = 13;
+    this.lamp.intensity = 11;
     this.lamp.position.set(px - dx * 1.5 + dz * 0.8, 1.9, pz - dz * 1.5 - dx * 0.8);
     this.lamp.target.position.set(px + dx * 2, 1.1, pz + dz * 2);
     this.lamp.target.updateMatrixWorld();
@@ -674,7 +674,7 @@ export default class Dark {
 
   hush() { this.hum.quiet(); this.crawl.quiet(); this.letGo = true; document.exitPointerLock?.(); setTimeout(() => { this.letGo = false; }, 300); }
 
-  pose() { const c = this.stage.camera; const was = [c.position.clone(), c.rotation.clone(), c.fov]; const o = this.menu; this.amir.show(true); this.at0 ??= {}; [this.at0.x, this.at0.z] = this.M.mid(this.M.w + 1); this.menu = 1; this.idle(0.016); this.lamp.intensity = 13; this.menu = o; return () => { this.amir.show(false); c.position.copy(was[0]); c.rotation.copy(was[1]); c.fov = was[2]; }; }
+  pose() { const c = this.stage.camera; const was = [c.position.clone(), c.rotation.clone(), c.fov]; const o = this.menu; this.amir.show(true); this.at0 ??= {}; [this.at0.x, this.at0.z] = this.M.mid(this.M.w + 1); this.menu = 1; this.idle(0.016); this.lamp.intensity = 11; this.menu = o; return () => { this.amir.show(false); c.position.copy(was[0]); c.rotation.copy(was[1]); c.fov = was[2]; }; }
 
   // Knows the way, and runs when it has to
   bot(skill = 0.9) {

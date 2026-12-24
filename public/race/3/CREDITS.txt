@@ -1,0 +1,3 @@
+car.glb, car-far.glb: made from "Car Concept" by Eric Chadwick, Darmstadt Graphics Group GmbH, 2024, licensed CC BY 4.0 International
+(https://creativecommons.org/licenses/by/4.0/, source: https://github.com/KhronosGroup/glTF-Sample-Assets). Changed: fewer triangles, one colour per part, all logos removed.
+*.exr: photographed rooms from Poly Haven (CC0).

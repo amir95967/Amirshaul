@@ -3,12 +3,13 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { NEW } from './src/arcade/list.js'
+import { wall } from './src/arcade/wall.js'
 
 // Every game has a page of its own, so that a link sent to a friend shows its name and picture.
 const page = (html, g) => html.replaceAll('%ID%', g.id).replaceAll('%TITLE%', g.title).replaceAll('%LINE%', g.line)
 const pages = {
   name: 'game-pages',
-  transformIndexHtml: { order: 'pre', handler: (html, ctx) => { const g = NEW.find((x) => ctx.originalUrl?.split('?')[0].replace(/\/$/, '') === `/games/${x.id}`); return g ? page(html, g) : html } },
+  transformIndexHtml: { order: 'pre', handler: (html, ctx) => { if (html.includes('%WALL%')) return html.replace('%WALL%', wall()); const g = NEW.find((x) => ctx.originalUrl?.split('?')[0].replace(/\/$/, '') === `/games/${x.id}`); return g ? page(html, g) : html } },
   closeBundle() {
     let html
     try { html = readFileSync('dist/play.html', 'utf8') } catch { return }
