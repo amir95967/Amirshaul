@@ -60,10 +60,29 @@ export function along(ci, piece, d) {
   return st + Math.min(1, Math.max(0, done / stageLong[st]));
 }
 
+// A stage is long, so the bar at the top fills up for one part of it at a time:
+// a chapter of his life in the first stage, a quarter of the way in the others.
+const PARTS = STAGES.map((s, i) => {
+  if (s.to === s.from) return [0, 1, 2, 3].map((n) => ({ from: n / 4, to: (n + 1) / 4, name: s.title }));
+  let at = 0;
+  const all = CHAPTERS.slice(s.from, s.to + 1).map((c) => { const from = at; at += long(c) / stageLong[i]; return { from, to: at, name: c.title }; });
+  const last = all.pop(); // the way to the door belongs to the last chapter
+  all[all.length - 1].to = last.to;
+  return all;
+});
+export function partOf(progress) {
+  const stage = Math.min(STAGES.length - 1, Math.max(0, Math.floor(progress)));
+  const all = PARTS[stage];
+  const k = progress - stage;
+  const n = Math.max(0, all.findIndex((q) => k < q.to) < 0 ? all.length - 1 : all.findIndex((q) => k < q.to));
+  const q = all[n];
+  return { stage, n, of: all.length, name: q.name, share: (v) => Math.min(1, Math.max(0, (v - stage - q.from) / (q.to - q.from))) };
+}
+
 // The road of the day: the same one for everybody, changed at midnight in Israel.
 export const today = (now = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(now);
 export function seedOf(day) { let h = 2166136261; for (const c of `life-race ${day}`) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) % 1e9; }
 
 export const TOTAL_SKILLS = CHAPTERS.reduce((n, c) => n + c.skills.length, 0);
 // Goes up whenever the rules change, so that a page opened long ago does not send runs of another game.
-export const RULES = 4;
+export const RULES = 5;

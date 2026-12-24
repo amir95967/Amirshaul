@@ -1,8 +1,9 @@
 // Ties it all together: the picture, the controls, the screens.
 import * as THREE from 'three';
-import { CHAPTERS, STAGES, TOTAL_SKILLS, seedOf, today } from './story.js';
+import { CHAPTERS, STAGES, TOTAL_SKILLS, partOf, seedOf, today } from './story.js';
 import { AI_TIME, HELP_TIME, Run, STEP, autopilot, moveOf } from './sim.js';
 import { Social, COLOURS, mmss } from './social.js';
+import { Door, readCode } from './room.js';
 import { World, PLACE, HELPS, prepare, samples } from './worlds.js';
 import { Life } from './beyond.js';
 import { Player } from './player.js';
@@ -207,7 +208,7 @@ function hud() {
   if (s !== hudText) {
     hudText = s;
     $('#score').textContent = points.toLocaleString('en-US');
-    $('#sub').textContent = race ? `מטר · מקום ${place} מתוך ${rivals.size + 1}` : run.stage ? STAGES[run.stage].title : `${run.skills.length} כישורים`;
+    $('#sub').textContent = race ? `מטר · מקום ${place} מתוך ${rivals.size + 1}` : 'נקודות';
   }
   road(run.progress);
   $('#ai').hidden = run.ai <= 0;
@@ -220,14 +221,14 @@ function hud() {
   on.forEach(([, v], i) => { box.children[i].lastChild.style.transform = `scaleX(${v})`; });
 }
 
-// The cable at the top: how far everybody is in this stage, from nothing to its door.
+// The cable at the top: how far everybody is in this part of the stage. It fills up in half a minute or so.
 function road(mine) {
-  const at = Math.min(STAGES.length - 1, Math.floor(mode === 'watch' ? eye.progress : mine));
-  const share = (v) => Math.min(1, Math.max(0, v - at));
+  const part = partOf(mode === 'watch' ? eye.progress : mine);
+  const { share } = part;
   const p = share(mine);
   wayFill.style.transform = `scaleX(${p})`;
   wayPlug.style.right = `${p * 100}%`;
-  const text = run.endless ? 'ריצה בלי סוף' : `שלב ${at + 1} מתוך ${STAGES.length} · ${STAGES[at].short}`;
+  const text = run.endless ? 'ריצה בלי סוף' : `שלב ${part.stage + 1} · ${part.name} · חלק ${part.n + 1} מתוך ${part.of}`;
   if (waySign.textContent !== text) waySign.textContent = text;
   for (const r of rivals.values()) r.dot.style.right = `${share(r.to?.progress || 0) * 100}%`;
 }
@@ -380,7 +381,9 @@ function begin(opts = {}, swing = true) {
   const same = mode === 'menu' && !opts.endless && !race && !daily && setup.stage === start && !run.n && run.track.tutorial === tutorial;
   if (!same) fresh({ from: at, piece: opts.piece, start: opts.start, stage: start, endless: !!opts.endless, tutorial, carry: opts.carry, worth: opts.worth, ...(race ? { seed: opts.seed } : daily ? { seed: seedOf(daily) } : {}) });
   if (daily) { player.day(daily); summon(); }
-  intro = swing && !calm.matches ? 0 : 1;
+  // Straight behind him: a camera that first swings round hides the road.
+  intro = 1;
+  if (swing) flash();
   show('run');
   sound.where = chapterOf(at).id;
   sound.start();
@@ -826,7 +829,7 @@ function pick(n) {
     wake();
   });
 }
-$('#stages').innerHTML = STAGES.map((q, i) => `<button type="button" role="radio" aria-checked="${!i}" tabindex="${i ? -1 : 0}" class="${q.id}"><img src="/race/2/${q.id}.webp" alt="" width="300" height="400" decoding="async" /><small>שלב ${i + 1}</small><b>${q.title}</b><span>${q.text}</span></button>`).join('');
+$('#stages').innerHTML = STAGES.map((q, i) => `<button type="button" role="radio" aria-checked="${!i}" tabindex="${i ? -1 : 0}" class="${q.id}"><img src="/race/2/${q.id}.webp" alt="" width="300" height="400" decoding="sync" loading="eager" fetchpriority="high" /><small>שלב ${i + 1}</small><b>${q.title}</b><span>${q.text}</span></button>`).join('');
 $('#stages').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) pick([...$('#stages').children].indexOf(b)); });
 $('#stages').addEventListener('keydown', (e) => {
   const by = { ArrowRight: -1, ArrowUp: -1, ArrowLeft: 1, ArrowDown: 1 }[e.key];
@@ -867,7 +870,7 @@ function tick(dt) {
   if (mode === 'watch') guard(dt);
   if (race && !race.done && social.room && performance.now() - told > 95) { told = performance.now(); social.room.at(run); }
   // Behind the end of a run its last seconds are shown again; `now` is what is seen of him.
-  const again = mode === 'over' && tape.length > 8 && tape.every((q) => world.groups.has(q.seg.id));
+  const again = mode === 'over' && tape.length > 2 && tape.every((q) => world.groups.has(q.seg.id));
   const now = again ? playback(dt) : { seg: run.seg, d: run.d, x: run.x, y: run.y, vy: run.vy, slide: run.slide, speed: run.speed, state: run.state, hurt: run.hurt, lean, ending };
   const down = again ? now.state !== 'run' : ending > 0 && mode !== 'watch';
   const over = again ? now.ending : ending;
@@ -1137,12 +1140,12 @@ addEventListener('keydown', (e) => {
 });
 
 addEventListener('keyup', (e) => { if (e.code === 'Space' && (mode === 'over' || mode === 'win' || mode === 'raced') && performance.now() - since < 900) e.preventDefault(); });
-// Escape always means one step back: it closes what is on top, and in a run it stops the clock.
+// Escape closes what is on top, and in a run it stops the clock. It never throws anybody out of a run, a result or a room.
 function back() {
   if (!$('#how').hidden) { how(false); return; }
-  if (!$('#board').hidden || !$('#room').hidden) { social.shut(); return; }
+  if (!$('#board').hidden || !$('#room').hidden) { social.escape(); return; }
   if (!$('#locker').hidden) { player.shut(); return; }
-  if (mode === 'paused' || !$('#paused').hidden) resume(); else if (mode === 'run') pause(); else if (mode === 'watch') social.leave(); else if (mode === 'over' || mode === 'win') home(); else if (mode === 'menu') { tab('home'); pick(0); }
+  if (mode === 'paused' || !$('#paused').hidden) resume(); else if (mode === 'run') pause(); else if (mode === 'over') $('#again').focus({ preventScroll: true }); else if (mode === 'menu') { tab('home'); pick(0); }
 }
 let asked2 = null;
 function how(open) {
@@ -1187,15 +1190,21 @@ function resume() {
 // Some browsers stop drawing a page without telling it that it is hidden, so the pictures themselves are watched.
 let away = 0;
 let behind = 0;
+let unseen = -9999;
 let framed = 0;
 const asleep = () => document.hidden || (!api.still && performance.now() - framed > 700);
+// In such a page movements of the design stand still in their first moment, half see-through. There they are left out.
 every(100, () => {
-  if (!race || !run || !(mode === 'run' || mode === 'watch') || !asleep()) { behind = 0; return; }
+  if (asleep() && !api.still) unseen = performance.now();
+  document.body.classList.toggle('idle', performance.now() - unseen < 3500);
+  if (!run || !asleep() || (race ? !(mode === 'run' || mode === 'watch' || mode === 'raced') : document.hidden || mode === 'paused' || mode === 'win' || !last)) { behind = 0; return; }
   const now = performance.now();
   let left = behind ? Math.min(2.5, (now - behind) / 1000) : 0.1;
   behind = now;
-  if (performance.now() > race.start) away += left;
-  for (; left > 0.001 && race; left -= 0.033) tick(Math.min(0.033, left));
+  if (race && performance.now() > race.start) away += left;
+  for (; left > 0.001; left -= 0.033) tick(Math.min(0.033, left));
+  // Not hidden, only not asked for pictures: then the pictures come from here.
+  if (!document.hidden) { draw(); prep(); world.work(3); }
 });
 
 $('#pause').addEventListener('click', pause);
@@ -1306,6 +1315,9 @@ async function boot() {
     $('#menu').hidden = true;
     $('#hud').hidden = true;
     $('#sorry').hidden = false;
+    // The friends who wait in the room are told why he does not appear.
+    const code = readCode(new URLSearchParams(location.search).get('room'));
+    if (code) { const door = new Door(code, { flat: true, change: () => {} }); addEventListener('pagehide', () => door.close()); }
     return;
   }
   gl.shadowMap.enabled = true;

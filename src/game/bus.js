@@ -29,14 +29,23 @@ class Line {
     this.ws = ws;
     ws.binaryType = 'arraybuffer';
     const slow = setTimeout(() => ws.close(), 9000);
+    this.due = 0;
     ws.onopen = () => { clearTimeout(slow); this.opened(); };
     ws.onmessage = (e) => { this.last = Date.now(); this.heard(e.data); };
     ws.onclose = () => { clearTimeout(slow); if (this.ws !== ws) return; this.set(false); this.closed?.(); this.later(); };
   }
 
-  later() { if (this.off) return; clearTimeout(this.again); this.again = setTimeout(() => this.dial(), this.wait); this.wait = Math.min(8000, this.wait * 1.8); }
+  later() { if (this.off) return; clearTimeout(this.again); this.due = Date.now() + this.wait; this.again = setTimeout(() => this.dial(), this.wait); this.wait = Math.min(8000, this.wait * 1.8); }
 
-  // Back from another app: do not wait for the next try, and do not trust a line that slept.
+  // Back from another app: a line that slept has to prove itself within two seconds, the others are dialled at once.
+  rouse() {
+    if (this.off) return;
+    if (!this.up) { if (!this.ws || this.ws.readyState > 1) this.wake(); return; }
+    const t = Date.now();
+    this.knock();
+    setTimeout(() => { if (!this.off && this.up && this.last < t) this.wake(); }, 2500);
+  }
+
   wake() { if (this.off) return; this.wait = 400; const old = this.ws; if (old && old.readyState <= 1) { this.ws = null; old.close(); this.set(false); this.closed?.(); } this.dial(); }
 
   set(v) { if (this.up !== v) { this.up = v; if (v) this.wait = 400; this.state(); } }
@@ -46,7 +55,8 @@ class Line {
   heard(data) { if (typeof data === 'string' && data !== 'pong') this.hear(data, this); }
 
   // Asks for a sign of life. A line may look open long after it is dead.
-  check() { if (!this.up) return; if (Date.now() - this.last > DEAD) { this.wake(); return; } this.knock(); }
+  // The clock of a page in the background may be a minute late, so the next try does not depend on it alone.
+  check() { if (!this.up) { if (this.due && Date.now() > this.due + 1500 && (!this.ws || this.ws.readyState > 1)) { this.due = 0; this.dial(); } return; } if (Date.now() - this.last > DEAD) { this.wake(); return; } this.knock(); }
 
   knock() { if (this.ws?.readyState === 1) this.ws.send('ping'); }
 
@@ -92,6 +102,41 @@ class SpareLine extends Line {
   send(text) { if (this.up && this.ws.readyState === 1) this.ws.send(packet(0x30, [...str(this.topic), ...enc.encode(text)])); }
 }
 
+// For networks that let no socket through: a stream to listen and small posts to speak.
+class PlainLine extends Line {
+  constructor(url, hear, state) { super(url, '', hear, state); this.out = []; }
+
+  dial() {
+    if (this.off) return;
+    clearTimeout(this.again);
+    const es = new EventSource(this.url);
+    this.ws = es;
+    es.onopen = () => this.opened();
+    es.onmessage = (e) => { this.last = Date.now(); this.heard(e.data); };
+    es.onerror = () => { if (this.ws !== es) return; es.close(); this.set(false); this.later(); };
+  }
+
+  knock() { /* the server sends a sign of life by itself */ }
+
+  send(text) {
+    if (!this.up) return;
+    this.out.push(text);
+    if (this.out.length > 24) this.out.shift();
+    if (this.busy || this.soon) return;
+    this.soon = setTimeout(() => this.flush(), 60);
+  }
+
+  async flush() {
+    this.soon = 0;
+    const body = this.out.splice(0).join('\n');
+    if (!body) return;
+    this.busy = true;
+    try { await fetch(this.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body, keepalive: true }); } catch { /* the stream will tell */ }
+    this.busy = false;
+    if (this.out.length) this.soon = setTimeout(() => this.flush(), 60);
+  }
+}
+
 export class Bus {
   // hear(kind, from, note, age in seconds)   state(isConnected)
   // The count goes on from the clock, so notes sent after a reload are newer than those before it.
@@ -108,6 +153,10 @@ export class Bus {
     this.lines.push(new Line(`${OWN}?r=${place}`, '', hear, state));
     for (const u of SPARE) this.lines.push(new SpareLine(u, `amirshaul-life-race/${place}`, hear, state));
     this.watch = every(4000, () => { for (const l of this.lines) l.check(); });
+    // No socket has opened by now: this network may not allow any.
+    const plain = () => { if (!this.off && !this.lines.some((l) => l.up) && !this.lines.some((l) => l instanceof PlainLine)) this.lines.push(new PlainLine(`${OWN.replace(/^ws/, 'http')}?r=${place}`, hear, state)); };
+    this.late = [3500, 9000, 20000].map((t) => setTimeout(plain, t));
+    this.plain = plain;
   }
 
   async seal(kind, note) {
@@ -155,7 +204,7 @@ export class Bus {
     this.hear(text[0], from, note, age);
   }
 
-  wake() { for (const l of this.lines) l.wake(); }
+  wake() { for (const l of this.lines) l.rouse(); }
 
-  close() { this.off = true; this.watch?.(); for (const l of this.lines) l.stop(); }
+  close() { this.off = true; this.watch?.(); this.late?.forEach(clearTimeout); for (const l of this.lines) l.stop(); }
 }

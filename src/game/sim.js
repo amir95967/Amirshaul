@@ -10,7 +10,6 @@ export const HELP_TIME = 9; // the magnet and the double coins
 export const STEP = 1 / 120;
 export const FINISH = 2500; // for getting all the way
 export const STAGE = 1000; // for every door on the way
-export const FALL = 300; // the most that getting up again costs; early on it is a quarter of the points
 const MOVES = ['left', 'right', 'jump', 'slide'];
 export const moveOf = (i) => MOVES[i];
 
@@ -60,13 +59,13 @@ export class Run {
     if (c) { this.coins = c.coins; this.skills = [...c.skills]; this.dist = c.dist; this.time = c.time; this.extra = c.extra; this.doors = c.doors; }
   }
 
-  // Back on the feet where he fell, with everything gathered so far.
+  // Back on the feet where he fell, with everything gathered so far. It costs nothing.
   again() {
     const { seg } = this;
     const { coins, skills, dist, extra, doors, time, falls, lost } = this;
     return {
       from: seg.ci, piece: seg.piece, start: Math.round(Math.max(2, Math.min(this.d - 4, seg.len - 40))),
-      carry: { coins, skills: [...skills], dist, extra, doors, time, falls: falls + 1, lost: lost + Math.min(FALL, Math.round(this.score / 4)) },
+      carry: { coins, skills: [...skills], dist, extra, doors, time, falls: falls + 1, lost },
     };
   }
 

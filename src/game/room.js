@@ -21,10 +21,28 @@ export const num = (v, lo, hi) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo
 export const plain = (t) => String(t ?? '').replace(/[<>&]/g, '').slice(0, 40);
 const ID = /^[a-f0-9]{8}$/;
 
+// Somebody has opened the link and is still writing a name. He tells the room so, and hears who is inside.
+// change(names of those inside, is the line up)
+export class Door {
+  constructor(code, { road = '', id, change, flat = false }) {
+    this.inside = new Map();
+    this.bus = new Bus(road + code, id, (kind, from, note, age) => {
+      if (kind === 'b') this.inside.delete(from); else if (kind === 'h' && age < 90) this.inside.set(from, { name: cleanName(note.n) || 'שחקן', since: num(note.s, 0, 9e15), boss: !!note.o });
+      this.told();
+    }, () => { this.knock(); this.told(); });
+    this.id = this.bus.id;
+    this.told = () => { if (!this.off) change([...this.inside.values()].sort((a, b) => a.since - b.since).map((p) => p.name), this.bus.lines.some((l) => l.up)); };
+    this.knock = () => { if (!this.off) this.bus.say('m', { t: 'door', ...(flat ? { x: 1 } : {}) }); };
+    this.bus.open().then(() => { this.beat = every(2000, this.knock); if (this.off) this.beat(); }).catch(() => {});
+  }
+
+  close() { this.off = true; this.beat?.(); this.bus.close(); }
+}
+
 export class Meeting {
   // on: { change, go(race, wait), closed(why), says(who, what), news(text), ... }
   // rules: the version of the game; road: what is put before the code to keep games apart; cap: seconds left once somebody is done
-  constructor(on, { rules, road = '', cap = 150 } = {}) { Object.assign(this, { on, rules, road, cap, folk: new Map(), round: 0, race: null, open: true, option: {}, out: new Set() }); }
+  constructor(on, { rules, road = '', cap = 150 } = {}) { Object.assign(this, { on, rules, road, cap, folk: new Map(), doors: new Map(), round: 0, race: null, open: true, option: {}, out: new Set() }); }
 
   // me: what this browser tab already was in the room, if it had to load again
   async enter(name, code, me = {}) {
@@ -86,6 +104,7 @@ export class Meeting {
       this.on.change();
       return;
     }
+    if (note.t === 'door') { if (note.x === 1) { this.flatAt = now; this.on.change(); return; } this.doors.set(from, now); if (this.doors.size > 20) this.doors.clear(); this.on.change(); return; }
     const p = this.folk.get(from);
     if (p) { p.at = now; p.gone = false; }
     const { race } = this;
@@ -111,6 +130,12 @@ export class Meeting {
     for (const [id, p] of this.folk) if (!p.gone && now - p.at < KNOWN) all.push({ id, name: p.name, since: p.since, wins: p.wins, here: now - p.at < HERE, away: p.away, quiet: now - p.at, busy: p.busy && p.round > (this.race?.r || 0) });
     return all.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
   }
+
+  // Somebody is trying with a browser that cannot show the game.
+  get flat() { return Date.now() - (this.flatAt || 0) < 6000; }
+
+  // How many have opened the link and not come in yet.
+  get waiting() { const now = Date.now(); return [...this.doors].filter(([id, at]) => now - at < 6000 && !(this.folk.has(id) && !this.folk.get(id).gone)).length; }
 
   place() { return this.list.findIndex((p) => p.id === this.id); }
 
@@ -314,7 +339,7 @@ export class Room extends Meeting {
   // First those who made it, by time; then the rest, by how far they got.
   order(race) {
     return race.m.map((id, i) => { const e = race.ends[id]; const f = race.far?.[i]; return { i, id, time: e?.[0] ?? null, far: e?.[1] ?? f?.progress ?? 0, dist: e?.[2] ?? f?.dist ?? 0, in: e !== undefined, left: e === undefined && this.lost(id) }; })
-      .sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || b.far - a.far || a.i - b.i);
+      .sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || b.dist - a.dist || b.far - a.far || a.i - b.i);
   }
 
   closing(race) { if (race.table[0]?.id === this.id && race.table[0].in) this.wins += 1; }
