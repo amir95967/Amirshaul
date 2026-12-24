@@ -215,9 +215,11 @@ export default class Dark {
     const { M } = this;
     this.r = rng(set.seed);
     const [x, z] = M.mid(M.w + 1);
-    this.people = set.players.map((u) => { const p = { i: u.i, me: set.solo || u.me, x: x + (u.i % 2) * 0.5 - 0.25, z: z + Math.floor(u.i / 2) * 0.5, yaw: Math.PI, pitch: 0, lit: true, noise: 0, down: false, out: false, fixes: 0, freed: 0, caught: 0, v: 0 }; if (!p.me) { p.tag = tag(this.stage.scene, u.name, COLOURS[u.i]); this.friend(p); } return p; });
+    // Shoulder to shoulder, all looking along the first passage
+    const yaw = M.g[M.w + 2] ? Math.PI : -Math.PI / 2;
+    const row = set.players.map((_, k, all) => (k - (all.length - 1) / 2) * 0.48);
+    this.people = set.players.map((u) => { const p = { i: u.i, me: set.solo || u.me, x: x + (yaw === Math.PI ? row[u.i] : 0), z: z + (yaw === Math.PI ? 0 : row[u.i]), yaw, pitch: 0, lit: true, noise: 0, down: false, out: false, fixes: 0, freed: 0, caught: 0, v: 0 }; if (!p.me) { p.tag = tag(this.stage.scene, u.name, COLOURS[u.i]); this.friend(p); } return p; });
     this.me = this.people.find((p) => p.me);
-    this.me.yaw = M.g[M.w + 2] ? Math.PI : -Math.PI / 2; // looks along the first passage
     this.eye = this.me;
     this.hunters = Array.from({ length: M.o.hunters }, (_, k) => new Hunter(M, k, rng(set.seed + 11 + k)));
     this.stamina = 1;
@@ -498,8 +500,10 @@ export default class Dark {
   body(p, dt) {
     if (p.me) return;
     const w = p.who;
-    const show = !p.out && !(this.eye === p) && !this.shell.gone(p.i);
-    if (p.cone) { p.cone.visible = show && p.lit && !p.down; p.cone.position.set(p.x - Math.sin(p.yaw) * 0.45, 1.25, p.z - Math.cos(p.yaw) * 0.45); p.cone.rotation.set(p.pitch || 0, p.yaw, 0, 'YXZ'); }
+    const by = Math.hypot(p.x - this.eye.x, p.z - this.eye.z);
+    // One who stands on one's toes would only hide the hall.
+    const show = !p.out && !(this.eye === p) && !this.shell.gone(p.i) && (p.down || by > 0.9);
+    if (p.cone) { p.cone.material.opacity = smooth(1.3, 5, by); p.cone.visible = show && p.lit && !p.down && by > 1.3; p.cone.position.set(p.x - Math.sin(p.yaw) * 0.45, 1.25, p.z - Math.cos(p.yaw) * 0.45); p.cone.rotation.set(p.pitch || 0, p.yaw, 0, 'YXZ'); }
     if (p.tag) { p.tag.visible = show; p.tag.position.set(p.x, p.down ? 1 : 2.15, p.z); const d = this.stage.camera.position.distanceTo(p.tag.position); const z = clamp(d * 0.07, 0.35, 1.2); p.tag.scale.set(1.3 * z, 0.34 * z, 1); }
     if (!w) return;
     w.show(show);
