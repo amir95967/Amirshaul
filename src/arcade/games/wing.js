@@ -1,5 +1,6 @@
 // A wingsuit in a canyon: rings, rock on both sides, and points for nerve.
 import { COLOURS, seat, Sparks, THREE, air, clamp, from, mat, mix, puff, rng, smooth, tag } from '../stage.js';
+import { count } from '../list.js';
 import { Kit, crown } from '../../game/kit.js';
 import { breathe, ground } from '../../game/mats.js';
 import { Crowd } from '../../game/people.js';
@@ -458,7 +459,7 @@ export default class Wing {
     const ok = home && share >= NEED[set.level];
     const points = Math.min(4200, Math.round(me.points + (home ? 250 : 0)) * (ok ? 1 : 0.6));
     const stars = !ok ? 0 : share >= 0.9 && !me.hits ? 3 : share >= 0.68 ? 2 : 1;
-    this.end = { ok, stars, points: Math.round(points), title: !home ? 'נגמרו המצנחים' : !ok ? 'מעט מדי טבעות' : stars === 3 ? 'טיסה מושלמת' : 'נחתתם', note: !home ? 'להתיישר לפני הפנייה הבאה, ולצלול רק כשהדרך פנויה.' : !ok ? `השלב הזה דורש ${Math.ceil(NEED[set.level] * C.rings.length)} טבעות.` : stars === 3 ? 'הסלעים מבקשים שתחזרו מחר.' : 'כמעט כל הטבעות בלי פגיעה: שלושה כוכבים.', lines: [['טבעות', `${me.got} מתוך ${C.rings.length}`], ['קרבה לסלע', Math.round(me.close)], ['מצנחי חירום', me.hits]], v: Math.round(me.points) - me.hits * 60, text: `${me.got} טבעות, ${Math.round(me.points)} נק׳` };
+    this.end = { ok, stars, points: Math.round(points), title: !home ? 'נגמרו המצנחים' : !ok ? 'מעט מדי טבעות' : stars === 3 ? 'טיסה מושלמת' : 'נחתתם', note: !home ? 'להתיישר לפני הפנייה הבאה, ולצלול רק כשהדרך פנויה.' : !ok ? `השלב הזה דורש ${Math.ceil(NEED[set.level] * C.rings.length)} טבעות.` : stars === 3 ? 'הסלעים מבקשים שתחזרו מחר.' : 'כמעט כל הטבעות בלי פגיעה: שלושה כוכבים.', lines: [['טבעות', `${me.got} מתוך ${C.rings.length}`], ['קרבה לסלע', Math.round(me.close)], ['מצנחי חירום', me.hits]], v: Math.round(me.points) - me.hits * 60, text: `${count(me.got, 'טבעת אחת', 'טבעות')}, ${Math.round(me.points)} נק׳` };
     this.told = false;
     this.over = 0;
     me.done = true;

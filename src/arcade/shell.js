@@ -362,7 +362,7 @@ class Shell {
       // The room is heard already here, so that everybody knows the link works.
       const t0 = Date.now();
       this.inside = [];
-      this.door = new Door(this.code, { road: `${ID}/`, id: this.before(this.code).id, change: (names, up) => { this.inside = names; if (!this.door || $('#r-go').disabled) return; $('#r-say').textContent = names.length ? `בחדר: ${names.join(', ')}. מחכים רק לכם.` : !up ? 'מתחברים לחדר...' : Date.now() - t0 > 7000 ? 'החיבור תקין, אבל המארח לא בחדר כרגע. אפשר להיכנס ולחכות לו.' : 'מחפשים את החדר...'; } });
+      this.door = new Door(this.code, { road: `${ID}/`, change: (names, up) => { this.inside = names; if (!this.door || $('#r-go').disabled) return; $('#r-say').textContent = names.length ? `בחדר: ${names.join(', ')}. מחכים רק לכם.` : !up ? 'מתחברים לחדר...' : Date.now() - t0 > 7000 ? 'החיבור תקין, אבל המארח לא בחדר כרגע. אפשר להיכנס ולחכות לו.' : 'מחפשים את החדר...'; } });
     }
     if (joining) freeSeat(`${ID}/`, this.code).then((s) => { if (s && !$('#r-name').value) $('#r-name').value = s.name; }).catch(() => {});
     if (matchMedia('(pointer: fine)').matches) $('#r-name').focus({ preventScroll: true });

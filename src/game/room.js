@@ -59,8 +59,10 @@ export class Meeting {
     await this.bus.open();
     await new Promise((ok, no) => {
       const t = performance.now();
+      let n = 0;
       const look = setInterval(() => {
-        if (this.up) { clearInterval(look); ok(); } else if (!this.open || performance.now() - t > 14000) { clearInterval(look); no(new Error('net')); }
+        n += 1; // a page that was busy for a while has not listened yet: the clock alone does not decide
+        if (this.up) { clearInterval(look); ok(); } else if (!this.open || (performance.now() - t > 14000 && n > 50)) { clearInterval(look); no(new Error('net')); }
       }, 100);
     });
     this.said = 0;

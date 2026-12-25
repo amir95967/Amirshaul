@@ -488,8 +488,27 @@ export default class Bowl {
     this.shell.finish({ ok: stars > 0, stars, points: s * 10, title: stars === 3 ? 'משחק של אלופים' : stars ? 'עברתם שלב' : 'כמעט', note: stars ? (stars < 3 ? `שלושה כוכבים מתחילים ב־${c}.` : 'הבעלים מבקש לבדוק את הכדור.') : `צריך לפחות ${a} כדי לעבור.`, lines: [['תוצאה', s], ['סטרייקים', this.strikes], ['ספיירים', this.spares]], v: s, text: `${s}` });
   }
 
+  // The pins that are standing, as seen from above: from here to the end of the lane they are small.
+  chart() {
+    const box = document.querySelector('#extra');
+    if (!this.map?.isConnected) {
+      this.map = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      this.map.setAttribute('viewBox', '0 0 100 92');
+      this.map.setAttribute('class', 'pinmap');
+      const z0 = Math.min(...SPOTS.map((q) => q[1]));
+      const k = 76 / (Math.max(...SPOTS.map((q) => q[0])) - Math.min(...SPOTS.map((q) => q[0])));
+      this.map.innerHTML = SPOTS.map(([x, z]) => `<circle cx="${(50 + x * k).toFixed(1)}" cy="${(13 + (z - z0) * k).toFixed(1)}" r="9" />`).join('');
+      box.replaceChildren(this.map);
+      this.mapped = -1;
+    }
+    if (this.mapped === this.left) return;
+    this.mapped = this.left;
+    [...this.map.children].forEach((c, i) => c.classList.toggle('down', !(this.left & (1 << i))));
+  }
+
   hud() {
     const { o } = this;
+    this.chart();
     this.shell.hud({ score: this.score, sub: 'נקודות', goal: `סיבוב <b>${Math.min(o.frames, this.n + 1)}</b> מתוך ${o.frames}${o.spares ? ` · להפיל <b>${bits(this.left)}</b>` : this.roll.length ? ` · זריקה ${this.roll.length + 1}` : ''}` });
     this.shell.gauge('throw', this.power || 0);
     if (!this.set.solo) this.shell.board([[this.set.me, this.score], ...this.others.map((q) => [q.i, `${q.score} · ${Math.min(o.frames, q.frame)}/${o.frames}`])]);
