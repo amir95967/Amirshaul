@@ -7,8 +7,8 @@ import { stand } from '../stands.js';
 import { BALL, SPOT, TALL, WIDE, ballAt, guess, hands, inside, kick, post, saved } from '../sim/penalty.js';
 
 const DAY = { top: '#3f74b6', low: '#dfe6ea', soil: '#5c6f4a', sun: '#fff0d8', power: 6, dir: from(-140, 44), env: 1.35, cloud: 0.6, haze: 0.0036, hazeC: '#cdd8de', glow: 0.25, lit: 0.2, disc: 1 };
-const EVE = { top: '#27407e', low: '#f0a578', soil: '#3a4030', sun: '#ffb981', power: 4.6, dir: from(120, 17), env: 2, cloud: 0.7, haze: 0.0036, hazeC: '#b08a7c', glow: 0.35, lit: 1.2, disc: 1.2, dusk: 1 };
-const NIGHT = { top: '#070b1e', low: '#1d2036', soil: '#0d120c', sun: '#eaf0ff', power: 5.2, dir: from(-150, 58), env: 1.15, cloud: 0.3, haze: 0.0028, hazeC: '#161a2a', glow: 0.02, lit: 2, disc: 0, dusk: 1 };
+const EVE = { top: '#27407e', low: '#f0a578', soil: '#3a4030', sun: '#ffc79a', power: 6.4, dir: from(120, 24), env: 3, cloud: 0.7, haze: 0.0036, hazeC: '#b08a7c', glow: 0.35, lit: 1.2, disc: 1.2, dusk: 1 };
+const NIGHT = { top: '#070b1e', low: '#1d2036', soil: '#0d120c', sun: '#eaf0ff', power: 5.6, dir: from(-150, 62), env: 2.7, cloud: 0.3, haze: 0.0028, hazeC: '#161a2a', glow: 0.02, lit: 2, disc: 0, dusk: 1 };
 // wise: the keeper; hard: how fast the rival shoots; sly: how often he waits to see where the keeper goes
 const STAGES = [
   { light: DAY, wise: 0.05, hard: 0.2, sly: 0, rows: 0, shirt: '#e8df3a' },
@@ -479,7 +479,7 @@ export default class Penalty {
     let from;
     let to;
     let fov;
-    if (this.role === 'keep') { from = [0, tall ? 2.35 : 2.05, tall ? -3.6 : -3.3]; to = [0, tall ? 1.2 : 1.15, 6]; fov = this.stage.fov(tall ? 62 : 52, 62); } else { const push = this.phase === 'fly' || this.phase === 'after' ? smooth(0, 0.8, this.phase === 'after' ? 1 : this.t) : 0; from = [tall ? 0.5 : 0.95, tall ? 2.15 : 1.75, SPOT + (tall ? 5.4 : 4.4) - push * 2.4]; to = [0, tall ? 1.3 : 1.2, 0]; fov = this.stage.fov(tall ? 46 : 36, 33); }
+    if (this.role === 'keep') { from = [0, tall ? 2.35 : 2.05, tall ? -3.6 : -3.3]; to = [0, tall ? 1.2 : 1.15, 6]; fov = this.stage.fov(tall ? 62 : 52, 62); } else { const push = this.phase === 'fly' || this.phase === 'after' ? smooth(0, 0.8, this.phase === 'after' ? 1 : this.t) : 0; from = [tall ? 0.5 : 0.95, tall ? 2.15 : 1.75, SPOT + (tall ? 5.4 : 4.4) - push * 2.4]; to = [0, tall ? 1.3 : 0.88, 0]; fov = this.stage.fov(tall ? 46 : 42 - push * 4, 33); }
     // Between the posts one looks through the net from behind, so it is left out.
     this.net.visible = this.role !== 'keep' || this.phase === 'after';
     this.eye ??= { p: new THREE.Vector3(...from), t: new THREE.Vector3(...to), f: fov };

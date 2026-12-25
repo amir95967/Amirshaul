@@ -130,7 +130,8 @@ function drawCoins() {
 function onRoad(d, x, y, out, from = run.seg) {
   let i = run.segs.indexOf(from);
   let at = d;
-  while (at < 0 && i > 0 && !run.segs[i - 1].portal) { i -= 1; at += run.segs[i].len; }
+  // Just after a corner he is still inside the crossing: that is the new street, only a little before its start.
+  while (at < (at === d ? -HALF - 0.6 : 0) && i > 0 && !run.segs[i - 1].portal) { i -= 1; at += run.segs[i].len; }
   return out.set(x, y, -at).applyMatrix4(world.groups.get(run.segs[Math.max(0, i)].id).matrixWorld);
 }
 
@@ -255,6 +256,8 @@ let gap = 5;
 let flank = 1;
 let flankTo = 1;
 let yaw = 0;
+let yawV = 0;
+let ahead5 = 0; // the wider view while the AI runs for him
 let face = 0;
 let setup = {}; // what the present run was made from
 let legs = []; // every part of this attempt, for the table of scores
@@ -374,7 +377,7 @@ function fresh(opts) {
   runner.dress(LOOKS[chapterOf(run.ci).id]);
   dressRivals(chapterOf(run.ci).id);
   tape = []; killer = null; spotless = true; jets = 0; hudText = ''; powerText = '?';
-  yaw = 0; face = 0; ending = 0; shake = 0; lean = 0; slowmo = 1; bob = 0;
+  yaw = 0; yawV = 0; face = 0; ending = 0; shake = 0; lean = 0; slowmo = 1; bob = 0;
   gap = 5;
 }
 
@@ -908,7 +911,10 @@ function tick(dt) {
   const down = again ? now.state !== 'run' : ending > 0 && mode !== 'watch';
   const over = again ? now.ending : ending;
   const heading = (now.seg.heading * Math.PI) / 2;
-  yaw += shortest(yaw, heading) * Math.min(1, dt * 7.5);
+  // The camera comes round the corner with a soft start and a soft stop.
+  yawV += (144 * shortest(yaw, heading) - 24 * yawV) * Math.min(dt, 0.034);
+  yaw += yawV * dt;
+  ahead5 += ((run.ai > 0 && mode === 'run' ? 5 : 0) - ahead5) * Math.min(1, dt * 4);
   face += shortest(face, heading) * Math.min(1, dt * 15);
 
   // Runner. The bit of time that is not a whole step yet is added here, so he glides instead of ticking.
@@ -999,7 +1005,7 @@ function tick(dt) {
   shake *= Math.exp(-dt * 6);
   camera.position.copy(camAt);
   camera.lookAt(lookAt);
-  camera.fov = 52 + tall * 15 + (k * Math.max(0, run.speed - 12)) * 0.45 + (run.ai > 0 ? 5 : 0);
+  camera.fov = 52 + tall * 15 + (k * Math.max(0, run.speed - 12)) * 0.45 + ahead5;
   // On the start screen the scene steps aside for the title.
   const pole = (mode === 'watch' && rivals.get(eye.i)?.at) || again;
   if (pole) {

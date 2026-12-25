@@ -54,8 +54,9 @@ export default class Hoops {
       const clip = m.moves.animations.find((a) => a.name === say[n]) || m.moves.animations[0];
       m.mixer.clipAction(clip).play();
       m.mixer.setTime(n * 1.3);
-      m.root.position.set([-7.4, -6.7, 7.2, 7.9][n], 0, [2.2, 2.9, 1.4, 3.6][n]);
-      m.root.rotation.y = [1.4, 2.4, -1.6, -1.1][n];
+      // Behind the ring, where nobody stands between the eye and the ball.
+      m.root.position.set([-6.6, -5.7, 5.9, 6.9][n], 0, [-1.5, -2, -1.9, -1.3][n]);
+      m.root.rotation.y = [0.95, 0.5, -0.5, -1][n];
       m.root.visible = true;
       (this.men ??= []).push(m);
     }));

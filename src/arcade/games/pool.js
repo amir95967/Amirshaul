@@ -249,7 +249,9 @@ export default class Pool {
     const me = set.solo ? 0 : set.me;
     const s = this.score[me];
     const rival = Math.max(0, ...this.order.filter((i) => i !== me).map((i) => this.score[i]));
-    const left = this.t.balls.filter((b, i) => i && b.in).length;
+    // Counted when the balls have come to rest, together with the score.
+    if (this.phase !== 'roll' || this.stay === undefined) this.stay = this.t.balls.filter((b, i) => i && b.in).length;
+    const left = this.stay;
     const alone = set.solo && o.solo;
     const ok = alone ? !left : set.solo ? s > rival : true;
     const gap = (s - rival) / o.n;
@@ -481,7 +483,9 @@ export default class Pool {
   hud() {
     const { shell, set, o } = this;
     const me = set.solo ? 0 : set.me;
-    const left = this.t.balls.filter((b, i) => i && b.in).length;
+    // Counted when the balls have come to rest, together with the score.
+    if (this.phase !== 'roll' || this.stay === undefined) this.stay = this.t.balls.filter((b, i) => i && b.in).length;
+    const left = this.stay;
     const turn = this.who === me ? (set.solo ? 'התור שלכם' : `התור שלכם · ${Math.ceil(Math.max(0, this.time ?? CLOCK))}`) : `התור של ${set.solo ? this.names[1] : shell.nameOf(this.who)}`;
     shell.hud({ score: this.score[me], sub: `נכנסו · ${left} על השולחן`, goal: o.solo && set.solo ? `עוד <b>${Math.max(0, this.shotsLeft)}</b> מכות` : this.who === me ? `<b>${turn}</b>` : turn });
     if (set.solo) { if (o.wise) shell.board([[0, this.score[0]], [1, `${this.score[1]} · ${this.names[1]}`]]); } else shell.board(this.order.map((i) => [i, this.score[i]]));

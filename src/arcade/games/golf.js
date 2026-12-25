@@ -1,5 +1,5 @@
 // Miniature golf between water heaters and aerials, on the roofs of Tel Aviv.
-import { COLOURS, Kit, Sparks, THREE, clamp, from, mat, mix, rng, smooth, tag, turnTo } from '../stage.js';
+import { COLOURS, Glide, Kit, Sparks, THREE, clamp, from, mat, mix, rng, smooth, tag, turnTo } from '../stage.js';
 import { count } from '../list.js';
 import { crown, shade } from '../../game/kit.js';
 import { breathe } from '../../game/mats.js';
@@ -54,6 +54,10 @@ export default class Golf {
     this.o = o;
     if (this.lit !== st) { this.lit = st; stage.outdoors(`golf${st}`, o.light); }
     this.course = new Course(n);
+    this.turning = null;
+    this.face = undefined;
+    this.eye = null;
+    this.rise = 0;
     const { h, walls } = this.course;
     const r = rng(n * 7 + 3);
     const k = new Kit();
@@ -410,24 +414,28 @@ export default class Golf {
       if (here >= 0 && here < goal && Math.abs(h.cup[0] - b.x) > 1.6) { const n = h.floor[here + 1]; to = [(n[0] + n[2]) / 2, (n[1] + n[3]) / 2]; }
       if (Math.hypot(to[0] - b.x, to[1] - b.z) > 0.25) this.face = Math.atan2(to[0] - b.x, to[1] - b.z);
     }
-    this.look0 ??= this.face;
-    if (!this.drag) this.look0 += turnTo(this.look0, this.face) * Math.min(1, dt * 2.6);
+    // Turns with a soft start and a soft stop; on a new hole it begins right away the right way.
+    this.face ??= 0;
+    if (!this.turning) this.turning = new Glide(this.face);
+    if (!this.drag) this.turning.to(this.turning.v + turnTo(this.turning.v, this.face), 0.75, dt);
+    this.look0 = this.turning.v;
     const a = this.look0;
     this.lift = (this.lift || 0) + ((this.high ? 1 : 0) - (this.lift || 0)) * Math.min(1, dt * 4);
     // Once the ball is in, the eye goes up to whoever is dancing by the flag.
     this.rise = (this.rise || 0) + ((/^(in|end)$/.test(this.phase) ? 1 : 0) - (this.rise || 0)) * Math.min(1, dt * 3);
-    const far = mix(tall ? 2.5 : 2.3, tall ? 5.4 : 4.6, this.lift) + this.rise * 0.9;
-    const up = mix(tall ? 1.75 : 1.35, tall ? 7.6 : 5.6, this.lift);
-    this.eye ??= new THREE.Vector3(b.x, b.y, b.z);
-    this.eye.lerp(v3.set(b.x, Math.max(b.y, -0.4), b.z), Math.min(1, dt * 6));
     // Before the first putt of a hole the camera comes from the cup back to the ball.
     if (this.intro > 0 && (this.shell.started || this.n % 3)) this.intro = Math.max(0, this.intro - dt / 1.8);
     const k = smooth(0, 1, this.intro) * (this.drag ? 0 : 1);
+    const stand = Math.max(this.rise, k * 1.5);
+    const far = mix(tall ? 2.5 : 2.3, tall ? 5.4 : 4.6, this.lift) + stand * 0.9;
+    const up = mix(tall ? 1.75 : 1.35, tall ? 7.6 : 5.6, this.lift);
+    this.eye ??= new THREE.Vector3(b.x, b.y, b.z);
+    this.eye.lerp(v3.set(b.x, Math.max(b.y, -0.4), b.z), Math.min(1, dt * 6));
     const ex = mix(this.eye.x, h.cup[0], k);
     const ez = mix(this.eye.z, h.cup[1], k);
     const ey = mix(this.eye.y, course.ground(...h.cup).y, k);
     camera.position.set(ex - Math.sin(a) * far, ey + up, ez - Math.cos(a) * far);
-    camera.lookAt(ex + Math.sin(a) * mix(1.5, 1, this.lift), ey + 0.1 + this.rise * 0.62, ez + Math.cos(a) * mix(1.5, 1, this.lift));
+    camera.lookAt(ex + Math.sin(a) * mix(1.5, 1, this.lift), ey + 0.1 + stand * 0.6, ez + Math.cos(a) * mix(1.5, 1, this.lift));
     camera.fov = this.stage.fov(tall ? 58 : 48, 32);
     if (x1 < x0 || z1 < z0) camera.fov = 50;
   }
