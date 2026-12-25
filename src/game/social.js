@@ -281,7 +281,7 @@ export class Social {
     const at = Math.min(STAGES.length - 1, Math.max(0, Math.round(Number(room.option.stage) || 0)));
     $('#r-stage').hidden = !hosting;
     document.querySelectorAll('#r-stage input').forEach((q, i) => { q.checked = i === at; });
-    button('#r-start', room.free, here < 2 || room.late);
+    button('#r-start', room.free && !room.late, here < 2);
     button('#r-share', all.length < room.size);
     $('#r-start').textContent = here < 2 ? 'מתחילים (צריך עוד אחד)' : here < room.size ? `מתחילים עם ${here}` : 'מתחילים';
     $('#r-wait .shut').textContent = hosting ? 'סגירת החדר' : 'יציאה';

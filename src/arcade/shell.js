@@ -504,7 +504,7 @@ class Shell {
     const n = room.ready.length;
     const { old, waiting } = room;
     $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : old ? `אצל ${old} פתוחה גרסה ישנה של המשחק. צריך לרענן שם את הדף.` : room.late ? 'תיכנסו בשלב הבא.' : room.flat && n < room.size ? 'מישהו פתח את הקישור בדפדפן בלי תמיכה בתלת־ממד, ולכן הוא לא יכול להיכנס. שינסה בכרום, בספארי או באדג׳.' : waiting && n < room.size ? waiting === 1 ? 'מישהו פתח את הקישור ועוד לא לחץ על ״נכנסים לחדר״.' : `${waiting} פתחו את הקישור ועוד לא לחצו על ״נכנסים לחדר״.` : !hosting ? `מחכים ש${boss} יתחיל.` : n > 1 ? 'אתם המארחים. המשחק מתחיל כשתלחצו.' : Date.now() - room.since > 60000 ? 'החיבור שלכם תקין, ועוד אף אחד לא פתח את הקישור. החדר נשאר פתוח.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.';
-    button('#r-start', room.free, n < 2 || room.late, n < 2 ? 'מתחילים (צריך עוד אחד)' : n < room.size ? `מתחילים עם ${n}` : 'מתחילים');
+    button('#r-start', room.free && !room.late, n < 2, n < 2 ? 'מתחילים (צריך עוד אחד)' : n < room.size ? `מתחילים עם ${n}` : 'מתחילים');
     button('#r-share', room.players.length < room.size);
     $('#r-wait .shut').textContent = hosting ? 'סגירת החדר' : 'יציאה';
   }

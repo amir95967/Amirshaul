@@ -118,6 +118,7 @@ form.name p:empty, #b-sum:empty, #r-say:empty, #r-more:empty, #r-hint:empty { di
 .rows { display: grid; gap: 4px; margin-top: 16px; }
 .rows li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px; background: rgb(255 255 255 / .07); border-radius: 10px; }
 .rows li.me { background: var(--y); color: var(--ink); }
+.rows li.me i { box-shadow: 0 0 0 2px var(--ink); }
 .rows .note { background: none; padding: 0; }
 .rows b { width: 1.6em; font-weight: 900; font-variant-numeric: tabular-nums; }
 .rows i { width: 14px; height: 14px; flex: none; border-radius: 50%; background: rgb(255 255 255 / .2); box-shadow: 0 0 0 2px rgb(255 255 255 / .35); }
@@ -320,3 +321,5 @@ body[data-mode=over] #toast { top: calc(var(--t) + 40px) !important; }
 body.idle, body.idle *, body.idle *::before, body.idle *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; transition-delay: 0s !important; }
 /* On the winning screen a new rank is told below, so that the title stays whole. */
 body[data-mode=win] #toast { top: auto !important; bottom: calc(var(--b) + 6px); }
+/* While it fades out the start screen no longer takes the fingers. */
+body:not([data-mode=menu]) #menu > * { pointer-events: none; }
