@@ -30,7 +30,7 @@ const v3 = new THREE.Vector3();
 export default class Drive {
   constructor(stage, shell) {
     Object.assign(this, { stage, shell, way: true, sides: true, cap: 45, cars: [], built: -1 });
-    this.pads = [{ id: 'drift', label: 'דריפט', side: 'r' }, { id: 'nitro', label: 'ניטרו', side: 'l', gauge: true }];
+    this.pads = [{ id: 'left', label: 'שמאלה', side: 'l', arrow: -1 }, { id: 'right', label: 'ימינה', side: 'r', arrow: 1 }, { id: 'drift', label: 'דריפט', side: 'r', y: 100 }, { id: 'nitro', label: 'ניטרו', side: 'l', y: 100, gauge: true }];
     this.engine = new Hum(shell.sound, 'engine');
     this.wind = new Hum(shell.sound, 'wind');
   }
@@ -343,7 +343,7 @@ export default class Drive {
     while (d < -Math.PI) d += Math.PI * 2;
     cam.h += d * Math.min(1, dt * 6.5);
     cam.y += (p.y - cam.y) * Math.min(1, dt * 7);
-    cam.d += (6.1 + (c.v / 60) * 0.9 + (c.burn > 0 ? 1 : 0) - cam.d) * Math.min(1, dt * 3);
+    cam.d += (6.1 + ((cam.v ?? c.v) / 60) * 0.9 + (c.burn > 0 ? 1 : 0) - cam.d) * Math.min(1, dt * 3);
     const fx = Math.sin(cam.h);
     const fz = -Math.cos(cam.h);
     this.shake = Math.max(0, (this.shake || 0) - dt * 2.4);
@@ -353,7 +353,9 @@ export default class Drive {
     camera.up.set(0, 1, 0);
     camera.lookAt(p.x + fx * 9, cam.y + 0.85, p.z + fz * 9);
     camera.rotateZ(clamp(-(c.yaw || 0) * 0.035, -0.06, 0.06));
-    camera.fov = this.stage.fov(56 + smooth(20, 75, c.v) * 17, 44);
+    // The angle opens with the speed, but never jumps with a bump.
+    cam.v = (cam.v ?? c.v) + (c.v - (cam.v ?? c.v)) * Math.min(1, dt * 3.2);
+    camera.fov = this.stage.fov(56 + smooth(20, 75, cam.v) * 17, 44);
     if (this.stage.lens) this.stage.lens.out.uniforms.rush.value = this.stage.level > 1 ? smooth(30, 75, c.v) * 0.42 + (c.burn > 0 ? 0.35 : 0) : 0;
     this.stage.focus(p.x + fx * 16, p.y, p.z + fz * 16);
     this.lights(p.x, p.y, p.z, p.h + c.psi);

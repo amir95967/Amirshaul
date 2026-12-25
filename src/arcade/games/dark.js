@@ -1,5 +1,5 @@
 // The server hall after the power has gone: a lamp, a maze of racks, and something made of cables.
-import { COLOURS, Kit, Sparks, THREE, air, clamp, from, mat, mix, rng, smooth, tag } from '../stage.js';
+import { COLOURS, seat, Kit, Sparks, THREE, air, clamp, from, mat, mix, rng, smooth, tag } from '../stage.js';
 import { count } from '../list.js';
 import { breathe } from '../../game/mats.js';
 import { Monster } from '../../game/monster.js';
@@ -8,8 +8,8 @@ import { Hum } from '../noise.js';
 import { amir, face, other } from '../bodies.js';
 import { CELL, FIX, Hunter, LEVELS, Maze, REACH, RUN, WALK } from '../sim/dark.js';
 
-const BLACK = { top: '#020304', low: '#05070a', soil: '#020203', sun: '#ffffff', power: 0, dir: from(20, 60), env: 0.17, cloud: 0, haze: 0.05, hazeC: '#020305', glow: 0, lit: 0.8, disc: 0, room: 1 };
-const RED = { ...BLACK, hazeC: '#050203', env: 0.13 };
+const BLACK = { top: '#020304', low: '#05070a', soil: '#020203', sun: '#ffffff', power: 0, dir: from(20, 60), env: 0.6, cloud: 0, haze: 0.05, hazeC: '#020305', glow: 0, lit: 0.8, disc: 0, room: 1 };
+const RED = { ...BLACK, hazeC: '#050203', env: 0.46 };
 const LIVES = 3;
 const HIGH = 3.25;
 const EYE = 1.63;
@@ -24,7 +24,7 @@ const metres = (d) => `${Math.max(1, Math.round(d))} מ׳`;
 export default class Dark {
   constructor(stage, shell) {
     Object.assign(this, { stage, shell, stick: 'left', cap: 70, built: -1, people: [] });
-    this.pads = [{ id: 'act', label: 'תיקון', side: 'r', gauge: true }, { id: 'run', label: 'ריצה', side: 'r', x: 100 }, { id: 'lamp', label: 'פנס', side: 'r', x: 200 }];
+    this.pads = [{ id: 'act', label: 'תיקון', side: 'r', gauge: true }, { id: 'run', label: 'ריצה', side: 'r', x: 100 }, { id: 'lamp', label: 'פנס דולק', side: 'r', y: 100 }];
     this.hum = new Hum(shell.sound, 'buzz');
     this.crawl = new Hum(shell.sound, 'roll');
     const view = document.querySelector('#view');
@@ -245,7 +245,7 @@ export default class Dark {
 
   friend(p) {
     this.friends ??= new Map();
-    const cast = [1, 3, 4, 6][p.i];
+    const cast = [1, 3, 4, 6][seat(p.i)];
     if (!this.friends.has(cast)) this.friends.set(cast, other(this.stage, this.crowd, cast, COLOURS[p.i]));
     this.friends.get(cast).then((w) => { if (w && this.people.includes(p)) { p.who = w; w.show(true); } });
     // The light of his lamp, seen from outside
@@ -257,7 +257,7 @@ export default class Dark {
     this.stage.scene.add(p.cone);
   }
 
-  go() { this.time = 0; if (this.set.level === 0) this.shell.hint(matchMedia('(pointer: coarse)').matches ? 'השרתים המקולקלים מהבהבים באדום. לכו לפי המרחק שלמעלה' : 'עכבר להסתכל, WASD ללכת. השרתים המקולקלים מהבהבים באדום'); }
+  go() { this.time = 0; if (this.set.level === 0) this.shell.hint(this.shell.fingers ? 'השרתים המקולקלים מהבהבים באדום. לכו לפי המרחק שלמעלה' : 'עכבר להסתכל, WASD ללכת. השרתים המקולקלים מהבהבים באדום'); }
 
   turn(a, b) { const p = this.me; if (!p || p.down || this.scare > 0) return; p.yaw -= a; p.pitch = clamp(p.pitch - b, -1.15, 1.15); }
 
@@ -269,7 +269,16 @@ export default class Dark {
 
   press(id) { if (id === 'lamp') this.toggle(); }
 
-  toggle() { const p = this.me; if (!p) return; p.lit = !p.lit && this.power > 0; this.shell.sound.play('lane'); }
+  // Off is for hiding, so it is said out loud: whoever only wants light should not end up in the dark.
+  toggle() {
+    const p = this.me;
+    if (!p) return;
+    if (!p.lit && this.power <= 0) { this.shell.toast('הסוללה נגמרה'); return; }
+    p.lit = !p.lit;
+    this.shell.sound.play('lane');
+    this.shell.toast(p.lit ? 'הפנס דולק' : 'הפנס כבוי<b>קשה יותר לראות אתכם</b>');
+    this.shell.label('lamp', p.lit ? 'פנס דולק' : 'פנס כבוי');
+  }
 
   /* ---- each moment ---- */
   tick(dt, live) {
@@ -350,7 +359,7 @@ export default class Dark {
       if (this.work >= 1) { this.work = 0; if (mate) { mate.down = false; p.freed += 1; shell.post({ t: 'free', i: mate.i }); shell.pop('שוחרר!', 'big'); shell.sound.play('help'); } else { p.fixes += 1; this.fix(s.k); shell.post({ t: 'fix', k: s.k }); shell.pop('תוקן!', 'big'); } shell.hint(''); this.near = false; this.at1 = null; }
     } else this.work = Math.max(0, this.work - dt * 0.5);
     shell.gauge('act', this.work);
-    const key = matchMedia('(pointer: coarse)').matches ? 'את הכפתור' : 'E';
+    const key = this.shell.fingers ? 'את הכפתור' : 'E';
     if (this.near) shell.hint(this.work > 0.02 ? `${mate ? 'משחררים' : 'מתקנים'}... ${Math.round(this.work * 100)}%` : mate ? `מחזיקים ${key} כדי לשחרר את ${shell.nameOf(mate.i)}` : `מחזיקים ${key} כדי לתקן`);
   }
 
@@ -413,7 +422,7 @@ export default class Dark {
     if (this.scare > 0) {
       this.scare -= dt;
       if (this.scare <= 0) {
-        shell.flash();
+        shell.cut();
         this.by?.leave();
         if (this.alone) { if (!this.again()) return; } else { me.down = true; me.wait = REST; }
       }
@@ -527,7 +536,7 @@ export default class Dark {
     if (Math.random() < dt * 9 * bad) this.blink = 0.04 + Math.random() * 0.1;
     this.blink = Math.max(0, (this.blink || 0) - dt);
     const full = this.o?.weak ? 0.45 + 0.55 * smooth(0, 0.5, this.power) : 1;
-    const want = on ? 27 * full * (this.blink > 0 ? 0.12 : 1) : 0;
+    const want = on ? 46 * full * (this.blink > 0 ? 0.12 : 1) : 0;
     this.lamp.intensity += (want - this.lamp.intensity) * Math.min(1, dt * 40);
     v1.set(0.17, -0.17, -0.66).applyQuaternion(camera.quaternion);
     this.lamp.position.copy(camera.position).add(p.me ? v1 : v1.multiplyScalar(0.2));
@@ -537,7 +546,7 @@ export default class Dark {
     this.lamp.target.position.copy(this.lamp.position).addScaledVector(v2, 8);
     this.lamp.target.updateMatrixWorld();
     const u = this.dust.material.uniforms;
-    u.eye.value.copy(camera.position); u.way.value.copy(v2); u.t.value = this.stage.clock; u.on.value = this.lamp.intensity / 27;
+    u.eye.value.copy(camera.position); u.way.value.copy(v2); u.t.value = this.stage.clock; u.on.value = this.lamp.intensity / 46;
     // The nearest broken server throws its red light into the passage.
     let best = null;
     let d = 1e9;
@@ -549,7 +558,7 @@ export default class Dark {
     this.exitSign.material.color.setScalar(open ? 2.6 : 0.35);
     this.leaf.position.x = this.leaf.userData.x + smooth(0, 1, this.opened || 0) * 1.75;
     air.uAir.value = open ? 0.036 : 0.05;
-    if (this.scene0 !== open) { this.scene0 = open; this.stage.scene.environmentIntensity = open ? 0.3 : this.built > 3 ? 0.13 : 0.17; }
+    if (this.scene0 !== open) { this.scene0 = open; this.stage.scene.environmentIntensity = open ? 0.66 : this.built > 3 ? 0.46 : 0.6; }
   }
 
   noises(dt) {

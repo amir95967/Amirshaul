@@ -5,9 +5,20 @@ import { ARCADE, CUP } from './list.js';
 
 export class Table extends Meeting {
   // game: its id; levels: how many stages; on: also { moves(i, list), fact(i, e) }
-  constructor(game, levels, on, { cap = 150 } = {}) { super(on, { rules: ARCADE, road: `${game}/`, cap }); Object.assign(this, { levels, cup: {}, pace: 12 }); }
+  constructor(game, levels, on, { cap = 150 } = {}) { super(on, { rules: ARCADE, road: `${game}/`, cap, pace: 12 }); Object.assign(this, { levels, cup: {} }); }
 
-  more() { return { f: this.race?.mine.length || 0 }; }
+  // u: how the cup stands, for one who had to load the page again
+  more() { const { race } = this; return { f: race?.mine.length || 0, ...(race?.done ? { u: [race.lv, race.last ? 1 : 0, race.m.map((id) => [id, this.cup[id] || 0])] } : {}) }; }
+
+  learn(note) {
+    if (this.race || !Array.isArray(note.u) || !Array.isArray(note.u[2]) || note.u[2].length > 4) return;
+    this.past = { lv: Math.round(num(note.u[0], 0, this.levels - 1)), last: note.u[1] === 1 };
+    for (const q of note.u[2]) if (Array.isArray(q) && /^[a-f0-9]{8}$/.test(q[0])) this.cup[q[0]] = num(q[1], 0, 999);
+    if (this.heir) this.cup[this.id] = Math.max(this.cup[this.id] || 0, this.cup[this.heir] || 0);
+  }
+
+  // Back under another number: his points go with him.
+  inherit(was, now) { if (this.cup[was]) this.cup[now] = this.cup[was]; }
 
   greeted(from, note) { this.behind(from, note.f); }
 
@@ -48,7 +59,7 @@ export class Table extends Meeting {
   get boss() { return this.race ? this.race.m.findIndex((id) => !this.lost(id)) : 0; }
 
   /* ---- a stage of the cup ---- */
-  plan(all) { const { race } = this; const lv = race && !race.last ? race.lv + 1 : num(this.option.stage, 0, this.levels - 1); return { lv, cup: all.map((p) => (race && !race.last ? this.cup[p.id] || 0 : 0)) }; }
+  plan(all) { const race = this.race || this.past; const lv = race && !race.last ? race.lv + 1 : num(this.option.stage, 0, this.levels - 1); return { lv, cup: all.map((p) => (race && !race.last ? this.cup[p.id] || 0 : 0)) }; }
 
   callMore(race) { return { lv: race.lv, cup: race.m.map((id) => race.was[id] || 0) }; }
 
@@ -57,14 +68,6 @@ export class Table extends Meeting {
     const was = Object.fromEntries(go.m.map((id, i) => [id, num(go.cup?.[i], 0, 999)]));
     this.cup = { ...was };
     return { lv, was, mine: [], got: {}, last: lv >= this.levels - 1 };
-  }
-
-  // Between two stages of the cup the next one starts by itself.
-  ticked() {
-    const { race } = this;
-    if (!race?.done || race.last) return;
-    race.rest = Math.max(0, this.pace - Math.floor((performance.now() - race.over) / 1000));
-    if (race.rest <= 0 && this.hosting && !this.late && this.ready.length > 1) this.start();
   }
 
   at(list) { this.tell(list, { f: this.race?.mine.length || 0 }); }
@@ -81,6 +84,8 @@ export class Table extends Meeting {
   order(race) { return race.m.map((id, i) => ({ i, id, v: race.ends[id]?.[0] ?? null, text: race.ends[id]?.[1] || '', in: race.ends[id] !== undefined, left: race.ends[id] === undefined && this.lost(id) })).sort((a, b) => (b.v ?? -1e12) - (a.v ?? -1e12) || a.i - b.i); }
 
   closing(race) {
+    // Between two stages of the cup the next one starts by itself; a new cup does not.
+    race.stay = race.last;
     // Equal results get equal points.
     race.table.forEach((x, n, all) => { x.pts = !x.in ? 0 : n && all[n - 1].v === x.v ? all[n - 1].pts : CUP[n]; });
     // Always counted from what it was before this stage, so that a result that is opened again is not counted twice.

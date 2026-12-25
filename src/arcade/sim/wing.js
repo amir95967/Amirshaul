@@ -1,5 +1,6 @@
 // A canyon as a formula, and how a wingsuit falls through it.
 const G = 9.81;
+const LEAP = 1.35;
 export const STAGES = [
   { long: 3300, half: 27, lean: 0.34, wind: [26, 210], rim: 95, rings: 7.6, arches: 0, posts: 0, seed: 3 },
   { long: 3500, half: 24, lean: 0.26, wind: [28, 190], rim: 95, rings: 7.2, arches: 7, posts: 0, seed: 8 },
@@ -39,7 +40,8 @@ export class Canyon {
       const w = this.wall(at, 1, h) - this.mid(at);
       const v = this.mid(at) - this.wall(at, -1, h);
       const room = Math.min(w, v) - o.rings - 1.6;
-      let x = this.mid(at) + (w - v) / 2 + e * Math.max(0, room) * (0.25 + r() * 0.6);
+      const aside = (0.25 + r() * 0.6) * (this.rings.length ? [0.6, 0.8, 1, 1, 1, 1][n] : 0);
+      let x = this.mid(at) + (w - v) / 2 + e * Math.max(0, room) * aside;
       if (a) x = this.mid(at) + e * Math.max(0, room) * 0.25;
       if (p) { const free = p.x > this.mid(at) ? -1 : 1; x = (p.x + free * p.r + this.wall(at, free, h)) / 2; }
       if (this.rings.length && at - this.rings.at(-1).s < 60) { s = at; continue; }
@@ -85,7 +87,7 @@ export class Canyon {
 }
 
 export class Flyer {
-  constructor(c, x = 0) { Object.assign(this, { c, s: 0, x: c.mid(0) + x, y: c.bottom(0) + 62, a: 0, b: 0.34, v: 34, roll: 0, ring: 0, got: 0, row: 0, points: 0, near: 0, close: 0, best: 99, hits: 0, safe: 1, t: 0, done: false, over: '', news: [], gap: 30 }); }
+  constructor(c, x = 0) { Object.assign(this, { c, s: 0, x: c.mid(0) + x, y: c.bottom(0) + 62, a: 0, b: 0.02, v: 7, roll: 0, ring: 0, got: 0, row: 0, points: 0, near: 0, close: 0, best: 99, hits: 0, safe: 1, t: 0, done: false, over: '', news: [], gap: 30 }); }
 
   // steer −1..1; dive −1 (slow, flat) .. 1 (steep, fast)
   step(h, steer, dive) {
@@ -96,10 +98,13 @@ export class Flyer {
     const high = this.y - c.bottom(this.s);
     // Slow means sinking; high above the canyon the air pulls down.
     let want = 0.36 + dive * (dive > 0 ? 0.36 : 0.27);
-    want += Math.max(0, 25 - this.v) * 0.045 + Math.max(0, high - c.o.rim * 0.66) * 0.02;
+    // The leap off the rock: the first second only gathers speed.
+    const leap = this.t < LEAP;
+    if (leap) this.v += 20 * h;
+    want += (leap ? 0 : Math.max(0, 25 - this.v) * 0.045) + Math.max(0, high - c.o.rim * 0.66) * 0.02;
     this.b += Math.max(-1.5 * h, Math.min(1.5 * h, want - this.b));
     this.v += (G * Math.sin(this.b) - this.v * this.v * 0.0024 - Math.abs(this.roll) * 1.1) * h;
-    this.v = Math.max(16, Math.min(66, this.v));
+    this.v = Math.max(leap ? 5 : 16, Math.min(66, this.v));
     this.roll += (steer - this.roll) * Math.min(1, h * 5.5);
     const along = Math.atan2(c.mid(this.s + 14) - c.mid(this.s - 6), 20);
     this.a += this.roll * 1.05 * h + (along - this.a) * (1 - Math.min(1, Math.abs(this.roll) * 1.6)) * 0.95 * h;

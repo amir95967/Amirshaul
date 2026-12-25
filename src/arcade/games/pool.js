@@ -19,7 +19,7 @@ const CLOCK = 30;
 export default class Pool {
   constructor(stage, shell) {
     Object.assign(this, { stage, shell, cap: 600, angle: Math.PI, pull: 0, spin: 0, low: false });
-    this.pads = [{ id: 'spin', label: 'מרכז', side: 'l', all: true }, { id: 'eye', label: 'מבט', side: 'l', x: 100, all: true }];
+    this.pads = [{ id: 'spin', label: 'מרכז', side: 'l', all: true }, { id: 'eye', label: 'מבט', side: 'l', x: 100, all: true }, { id: 'hit', label: 'מכה', side: 'r', all: true, gauge: true }];
   }
 
   async load() {
@@ -194,7 +194,7 @@ export default class Pool {
       if (!first && !this.set.solo) { this.shell.toast('תורכם'); this.shell.sound.play('say'); }
       const s = this.t.shots()[0];
       if (s && !first) this.angle = Math.atan2(s.dx, s.dz) + 0.12;
-      if (first && this.set.level === 0) this.shell.hint('גררו על השולחן כדי לכוון, ומשכו את המקל שבצד');
+      if (first && this.set.level === 0) this.shell.hint('גררו על השולחן כדי לכוון. למכה: משכו את המקל שבצד, או החזיקו את כפתור המכה');
     } else if (this.set.solo) this.plan();
     const wait = this.later.get(this.turn);
     if (wait) { this.later.delete(this.turn); this.heard(wait); }
@@ -290,7 +290,9 @@ export default class Pool {
 
   setSpin(s) { this.spin = s; const b = document.querySelector('#pad-spin'); if (b) b.textContent = { 0: 'מכה במרכז', 1: 'מכה למעלה', '-1': 'מכה למטה' }[s]; }
 
-  press(id) { if (id === 'spin') this.setSpin(this.spin === 0 ? 1 : this.spin === 1 ? -1 : 0); if (id === 'eye') { this.low = !this.low; } }
+  release(id) { if (id === 'hit') { if (this.load2 && this.pull < 0.3) this.pull = 0.45; this.keyUp('Space'); } }
+
+  press(id) { if (id === 'hit') this.key('Space'); if (id === 'spin') this.setSpin(this.spin === 0 ? 1 : this.spin === 1 ? -1 : 0); if (id === 'eye') { this.low = !this.low; } }
 
   // Where on the cloth the finger is.
   spotOf(t) {
@@ -481,7 +483,7 @@ export default class Pool {
     const me = set.solo ? 0 : set.me;
     const left = this.t.balls.filter((b, i) => i && b.in).length;
     const turn = this.who === me ? (set.solo ? 'התור שלכם' : `התור שלכם · ${Math.ceil(Math.max(0, this.time ?? CLOCK))}`) : `התור של ${set.solo ? this.names[1] : shell.nameOf(this.who)}`;
-    shell.hud({ score: this.score[me], sub: `${left} על השולחן`, goal: o.solo && set.solo ? `נשארו <b>${Math.max(0, this.shotsLeft)}</b> מכות` : this.who === me ? `<b>${turn}</b>` : turn });
+    shell.hud({ score: this.score[me], sub: `נכנסו · ${left} על השולחן`, goal: o.solo && set.solo ? `עוד <b>${Math.max(0, this.shotsLeft)}</b> מכות` : this.who === me ? `<b>${turn}</b>` : turn });
     if (set.solo) { if (o.wise) shell.board([[0, this.score[0]], [1, `${this.score[1]} · ${this.names[1]}`]]); } else shell.board(this.order.map((i) => [i, this.score[i]]));
   }
 

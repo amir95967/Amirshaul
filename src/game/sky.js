@@ -155,6 +155,9 @@ export class Sky {
     return t;
   }
 
+  // After the browser took the picture away and gave it back: the light has to be made again.
+  relight() { this.pmrem = new THREE.PMREMGenerator(this.gl); this.envs.clear(); this.stale = true; }
+
   set(id, now) {
     this.to = LIGHT[id];
     this.id = id;

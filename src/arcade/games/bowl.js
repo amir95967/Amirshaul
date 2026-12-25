@@ -1,6 +1,6 @@
 // Bowling: ten pins that really fall. The physics runs at 120 steps a second.
 import RAPIER from '@dimforge/rapier3d-compat';
-import { COLOURS, Kit, Sparks, THREE, clamp, mat, mix, plane, rng, smooth, tag } from '../stage.js';
+import { COLOURS, Glide, PALETTE, seat, Kit, Sparks, THREE, clamp, flick, mat, mix, plane, rng, smooth, tag } from '../stage.js';
 import { breathe } from '../../game/mats.js';
 import { Hum } from '../noise.js';
 
@@ -147,7 +147,7 @@ class Alley {
 const bits = (m) => { let n = 0; for (; m; m &= m - 1) n += 1; return n; };
 
 export default class Bowl {
-  constructor(stage, shell) { Object.assign(this, { stage, shell, cap: 150, clock: 0 }); this.rumble = new Hum(shell.sound, 'roll'); }
+  constructor(stage, shell) { Object.assign(this, { stage, shell, cap: 150, clock: 0, pads: [{ id: 'throw', label: 'זריקה', side: 'r', gauge: true, all: true }] }); this.rumble = new Hum(shell.sound, 'roll'); }
 
   async load() {
     const { stage } = this;
@@ -266,7 +266,7 @@ export default class Bowl {
     this.pins = new THREE.InstancedMesh(lathe, skin, 70);
     this.pins.castShadow = true; this.pins.receiveShadow = true; this.pins.frustumCulled = false;
     scene.add(this.pins);
-    this.balls = COLOURS.map((colour, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(BALL, 40, 28), breathe(new THREE.MeshStandardMaterial({ map: marble(colour, i), roughness: 0.08, metalness: 0.05, envMapIntensity: 2.2 }))); m.castShadow = true; m.visible = false; scene.add(m); return m; });
+    this.balls = PALETTE.map((colour, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(BALL, 40, 28), breathe(new THREE.MeshStandardMaterial({ map: marble(colour, i), roughness: 0.08, metalness: 0.05, envMapIntensity: 2.2 }))); m.castShadow = true; m.visible = false; scene.add(m); return m; });
     if (this.stage.level) {
       const g = new THREE.Group();
       this.pins2 = new THREE.InstancedMesh(turned(18, 12), skin, 70); // only seen in the shine of the floor
@@ -332,7 +332,7 @@ export default class Bowl {
     this.tags = this.others.map((q) => q.tag);
     for (const q of this.others) { q.tag.position.set(q.lane * NEXT, 1.55, -15); q.tag.scale.multiplyScalar(1.7); }
     this.balls.forEach((b) => { b.visible = false; });
-    this.mineBall = this.balls[set.solo ? 0 : set.me];
+    this.mineBall = this.balls[set.solo ? 0 : seat(set.me)];
     if (this.ball2) this.ball2.material = this.mineBall.material;
     this.mineBall.visible = true;
     this.phase = 'wait';
@@ -340,7 +340,7 @@ export default class Bowl {
     this.frame();
   }
 
-  go() { this.phase = 'aim'; this.shell.hint(this.set.level === 0 && this.set.solo ? 'גררו את הכדור לצדדים, ואז החליקו קדימה' : ''); }
+  go() { this.phase = 'aim'; if (!this.last) this.shell.hint('גררו את הכדור לצדדים, ואז החליקו קדימה כדי לזרוק'); else this.shell.hint(''); }
 
   // A new round: all the pins, or the ones left for a spare.
   frame() {
@@ -370,18 +370,13 @@ export default class Bowl {
     if (this.drag !== t) return;
     this.drag = null;
     if (lost || this.phase !== 'aim') return;
-    const now = performance.now();
-    const all = t.path.filter((p) => now - p[2] < 420);
-    const late = all.filter((p) => now - p[2] < 140);
-    if (late.length < 2 || all.length < 3) return;
-    const [a, b] = [late[0], late[late.length - 1]];
-    const ms = Math.max(12, b[2] - a[2]);
-    const up = (a[1] - b[1]) / this.stage.H / (ms / 1000);
-    if (up < 0.35 || t.y0 - t.y < this.stage.H * 0.045) return;
-    const z = all.find((p) => p[1] <= t.y0 - this.stage.H * 0.02) || all[0];
+    const { a, b, up, far } = flick(t, this.stage.H, 140);
+    // Any push forward throws, a slow one too. Only a ball that was not pushed stays.
+    if (far < 0.045 || up < -0.1) { if (Math.hypot(t.x - t.x0, t.y - t.y0) < 9) this.shell.hint('החליקו קדימה כדי לזרוק, או לחצו על זריקה'); return; }
+    const z = t.path.find((p) => p[1] <= t.y0 - this.stage.H * 0.02) || t.path[0];
     const whole = Math.atan2(b[0] - z[0], Math.max(8, z[1] - b[1]));
     const end = Math.atan2(b[0] - a[0], Math.max(8, a[1] - b[1]));
-    this.throw({ x: this.x, v: clamp(5.4 + up * 1.7, 5.6, 10.6), a: clamp(whole * 0.13, -0.075, 0.075), spin: clamp((end - whole) * 2.4, -1, 1) });
+    this.throw({ x: this.x, v: clamp(5.8 + Math.max(0, up) * 1.7, 6, 10.6), a: clamp(whole * 0.13, -0.075, 0.075), spin: clamp((end - whole) * 2.4, -1, 1) });
   }
 
   key(code) {
@@ -389,7 +384,12 @@ export default class Bowl {
     if (code === 'Space' || code === 'ArrowUp') { this.power = 0; this.turn = 0; }
   }
 
-  keyUp(code) { if ((code === 'Space' || code === 'ArrowUp') && this.power !== undefined && this.phase === 'aim') { this.throw({ x: this.x, v: 6 + this.power * 4.4, a: (this.turn || 0) * 0.05, spin: (this.turn || 0) * -0.35 }); } this.power = undefined; }
+  // A short press throws at a medium speed; the longer it is held, the harder.
+  keyUp(code) { if ((code === 'Space' || code === 'ArrowUp') && this.power !== undefined && this.phase === 'aim') { this.throw({ x: this.x, v: 7 + this.power * 3.6, a: (this.turn || 0) * 0.05, spin: (this.turn || 0) * -0.35 }); } this.power = undefined; }
+
+  press(id) { if (id === 'throw') this.key('Space'); }
+
+  release(id) { if (id === 'throw') this.keyUp('Space'); }
 
   throw(o) {
     this.x = o.x;
@@ -490,7 +490,8 @@ export default class Bowl {
 
   hud() {
     const { o } = this;
-    this.shell.hud({ score: this.score, sub: 'נקודות', goal: `סיבוב <b>${Math.min(o.frames, this.n + 1)}</b> מתוך ${o.frames}${this.roll.length && !o.spares ? ` · זריקה ${this.roll.length + 1}` : ''}` });
+    this.shell.hud({ score: this.score, sub: 'נקודות', goal: `סיבוב <b>${Math.min(o.frames, this.n + 1)}</b> מתוך ${o.frames}${o.spares ? ` · להפיל <b>${bits(this.left)}</b>` : this.roll.length ? ` · זריקה ${this.roll.length + 1}` : ''}` });
+    this.shell.gauge('throw', this.power || 0);
     if (!this.set.solo) this.shell.board([[this.set.me, this.score], ...this.others.map((q) => [q.i, `${q.score} · ${Math.min(o.frames, q.frame)}/${o.frames}`])]);
   }
 
@@ -555,7 +556,7 @@ export default class Bowl {
     b.position.set(p.x, p.y, p.z);
     b.quaternion.set(r.x, r.y, r.z, r.w);
     if (this.ball2) { this.ball2.position.copy(b.position); this.ball2.quaternion.copy(b.quaternion); this.ball2.visible = b.visible && p.z > -17.6 && p.y > 0; }
-    for (const o of this.set ? this.others : []) { const m = this.balls[o.i]; m.visible = !!o.ball && o.ball[1] > -19.8; if (m.visible) { o.z = o.z === undefined || Math.abs(o.z - o.ball[1]) > 4 ? o.ball[1] : o.z + (o.ball[1] - o.z) * Math.min(1, dt * 10); m.position.set(o.lane * NEXT + o.ball[0], BALL, o.z); m.rotation.x = o.z / BALL; } }
+    for (const o of this.set ? this.others : []) { const m = this.balls[seat(o.i)]; m.visible = !!o.ball && o.ball[1] > -19.8; if (m.visible) { o.z = o.z === undefined || Math.abs(o.z - o.ball[1]) > 4 ? o.ball[1] : o.z + (o.ball[1] - o.z) * Math.min(1, dt * 10); m.position.set(o.lane * NEXT + o.ball[0], BALL, o.z); m.rotation.x = o.z / BALL; } }
     // Where it is going to go
     const aim = this.phase === 'aim' && !this.robotic;
     this.dots.visible = aim;
@@ -584,11 +585,9 @@ export default class Bowl {
     const home = tall ? 2.7 : 2.95;
     const z = rolling ? clamp(p.z + 2.7, -14.6, home) : this.phase === 'sweep' && this.wait < 1.1 ? -14.6 : home;
     const y = rolling || z < 0 ? mix(1.5, 1.02, clamp(-z / 14, 0, 1)) : 1.5;
-    this.eye ??= new THREE.Vector3(this.x * 0.6, y, z);
-    const k = Math.min(1, dt * (rolling ? 5.5 : 4));
-    this.eye.x += ((rolling ? p.x * 0.5 : this.x * 0.6) - this.eye.x) * k;
-    this.eye.y += (y - this.eye.y) * k;
-    this.eye.z += (z - this.eye.z) * k;
+    if (!this.eye) { this.eye = new THREE.Vector3(this.x * 0.6, y, z); this.glide = [new Glide(this.eye.x), new Glide(y), new Glide(z)]; }
+    const soft = rolling ? 0.34 : 0.62;
+    this.eye.set(this.glide[0].to(rolling ? p.x * 0.5 : this.x * 0.6, 0.4, dt), this.glide[1].to(y, soft, dt), this.glide[2].to(z, soft, dt));
     camera.position.copy(this.eye);
     if (this.phase === 'roll' && this.crash && this.wait - this.crash < 0.3) camera.position.y += (Math.random() - 0.5) * 0.02;
     camera.lookAt(this.eye.x * 0.6, mix(tall ? 0.1 : 0.05, 0.3, clamp(-this.eye.z / 12, 0, 1)), Math.max(FAR - 0.4, this.eye.z - (tall ? 6.4 : 8)));

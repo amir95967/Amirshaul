@@ -245,7 +245,7 @@ export default class Golf {
     this.others = set.players.filter((p) => !p.me).map((p) => ({ i: p.i, h: -1, total: 0, tag: tag(this.stage.scene, p.name, COLOURS[p.i]) }));
     this.tags = this.others.map((q) => q.tag);
     this.tags.forEach((t) => { t.visible = false; t.scale.multiplyScalar(0.42); });
-    this.balls.forEach((b) => { b.visible = false; });
+    this.balls.forEach((b, i) => { b.visible = false; b.material.emissive.set(COLOURS[i]); });
     this.ball = this.balls[set.solo ? 0 : set.me];
     this.ball.visible = true;
     this.ball.material.emissive.set(set.solo ? '#ffffff' : COLOURS[set.me]);
@@ -254,7 +254,7 @@ export default class Golf {
     this.phase = 'wait';
   }
 
-  start(n) { if (this.n !== n || this.course.state !== 'ready' || this.strokes) this.hole(n); this.strokes = 0; this.phase = 'play'; this.high = false; this.intro = 1; this.shell.hud({ goal: this.goal }); }
+  start(n) { if (this.shell.started && n % 3) this.shell.cut(); if (this.n !== n || this.course.state !== 'ready' || this.strokes) this.hole(n); this.strokes = 0; this.phase = 'play'; this.high = false; this.intro = 1; this.shell.hud({ goal: this.goal }); }
 
   go() { this.phase = 'play'; if (this.set.level === 0) this.shell.hint('משכו מהכדור אחורה ושחררו'); }
 
@@ -456,7 +456,7 @@ export default class Golf {
   watch(i) {
     const o = this.others?.find((q) => q.i === i);
     if (!o || o.h < 0) return;
-    if (this.n !== o.h) { this.hole(o.h); this.phase = 'watch'; this.ball.visible = false; }
+    if (this.n !== o.h) { this.shell.cut(); this.hole(o.h); this.phase = 'watch'; this.ball.visible = false; }
     if (o.at) { Object.assign(this.course.ball, { x: o.at[0], y: o.at[1], z: o.at[2] }); this.course.state = 'ready'; }
   }
 

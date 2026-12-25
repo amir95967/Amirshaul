@@ -1,5 +1,5 @@
 // Three-point contest: five spots, a clock, and a ring that does not always stand still.
-import { COLOURS, Kit, Sparks, THREE, clamp, from, mat, mix, rng, smooth, tag } from '../stage.js';
+import { COLOURS, Glide, Kit, Sparks, THREE, clamp, flick, from, mat, mix, rng, smooth, tag } from '../stage.js';
 import { crown, palm, shade, tree } from '../../game/kit.js';
 import { breathe, ground } from '../../game/mats.js';
 import { BALL, Flight, HIGH, RING, STEP, perfect } from '../sim/hoops.js';
@@ -266,13 +266,9 @@ export default class Hoops {
     if (this.drag !== t) return;
     this.drag = null;
     if (lost || !this.free) return;
-    const now = performance.now();
-    const late = t.path.filter((p) => now - p[2] < 170);
-    if (late.length < 2) return;
-    const [a, b] = [late[0], late[late.length - 1]];
-    const ms = Math.max(14, b[2] - a[2]);
-    const up = (a[1] - b[1]) / this.stage.H / (ms / 1000);
-    if (up < 0.3 || t.y0 - t.y < this.stage.H * 0.05) return;
+    const { b, up, far } = flick(t, this.stage.H);
+    if (up < 0.3 || far < 0.05) { this.shell.hint(far < 0.05 ? 'מחליקים מהכדור למעלה, אל הסל' : 'מהר יותר: מהירות ההחלקה היא הכוח'); return; }
+    this.shell.hint('');
     const z = t.path.find((p) => p[1] <= t.y0 - this.stage.H * 0.02) || t.path[0];
     this.throw(Math.log(up / PACE), Math.atan2(b[0] - z[0], Math.max(6, z[1] - b[1])));
   }
@@ -400,8 +396,8 @@ export default class Hoops {
     const a = Math.atan2(x, z);
     const back = tall ? 1.45 : 1.25;
     v2.set(Math.sin(a) * (this.o.far + back), tall ? 2 : 1.95, Math.cos(a) * (this.o.far + back));
-    this.eye ??= { p: v2.clone(), a };
-    this.eye.p.lerp(v2, Math.min(1, dt * 5));
+    if (!this.eye) { this.eye = { p: v2.clone(), a }; this.glide = [new Glide(v2.x), new Glide(v2.y), new Glide(v2.z)]; }
+    this.eye.p.set(this.glide[0].to(v2.x, 0.42, dt), this.glide[1].to(v2.y, 0.42, dt), this.glide[2].to(v2.z, 0.42, dt));
     camera.position.copy(this.eye.p);
     this.follow = mix(this.follow || 0, hx * 0.35, Math.min(1, dt * 5));
     camera.lookAt(this.follow, tall ? 2.42 : 2.35, 0);
@@ -413,7 +409,10 @@ export default class Hoops {
       const up = clamp((this.drag?.now || 0) * 1.5 + (this.power || 0) * 0.3, 0, 0.5);
       const rise = smooth((this.next || 0) - 0.18, (this.next || 0) + 0.02, this.t);
       camera.updateMatrixWorld();
-      v3.set(this.drag ? ((this.drag.x - this.drag.x0) / this.stage.W) * 0.5 : 0, (tall ? -0.86 : -0.52) - (1 - rise) * 0.4 + up * 0.8, -1.55).applyMatrix4(camera.matrixWorld);
+      // All of it is seen, right above the lower edge.
+      const deep = tall ? 1.75 : 2.05;
+      const half = Math.tan((camera.fov * Math.PI) / 360) * deep;
+      v3.set(this.drag ? ((this.drag.x - this.drag.x0) / this.stage.W) * 0.5 : 0, -half + 0.21 - (1 - rise) * 0.5 + up * 0.8, -deep).applyMatrix4(camera.matrixWorld);
       this.mine.position.copy(v3);
       this.mine.rotation.set(this.t * 0.4, 0.6, 0.2);
       this.mine.material.color.set(this.left === 1 ? '#ffd23a' : '#ffffff');
@@ -423,7 +422,7 @@ export default class Hoops {
   hud() {
     const { shell, set } = this;
     const zone = this.power === undefined ? '' : ` · <b>${this.power < 0.7 - this.o.kind / 2.4 ? 'עוד...' : this.power > 0.7 + this.o.kind / 2.4 ? 'יותר מדי' : 'עכשיו!'}</b>`;
-    shell.hud({ score: this.score, sub: this.run >= 3 ? 'בוער! כל סל +1' : `${this.left} כדורים בעמדה`, goal: `<b>0:${String(Math.ceil(this.time)).padStart(2, '0')}</b> · עמדה ${this.spot + 1} מתוך ${SPOTS.length}${zone}`, bar: 1 - this.time / this.o.time });
+    shell.hud({ score: this.score, sub: this.run >= 3 ? 'בוער! כל סל +1' : `${this.left} כדורים בעמדה`, goal: `<b>${Math.floor(Math.ceil(this.time) / 60)}:${String(Math.ceil(this.time) % 60).padStart(2, '0')}</b> · עמדה ${this.spot + 1} מתוך ${SPOTS.length}${zone}`, bar: 1 - this.time / this.o.time });
     if (!set.solo) shell.board([[set.me, this.score], ...this.others.map((q) => [q.i, q.score])].sort((a, b) => b[1] - a[1]));
   }
 

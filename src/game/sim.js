@@ -157,6 +157,23 @@ export class Run {
 
   end(why, o) { this.state = why; this.emit(why, o); }
 
+  // Only in a race with friends: up again right there. The road just ahead is cleared, and for two seconds nothing hurts.
+  rise() {
+    const s = this.seg;
+    let { d } = this;
+    if (this.state === 'wall') d = s.len - 19;
+    for (const g of s.gaps) if (d > g.d0 - 9 && d < g.d1 + 1.5) d = g.d1 + 1.5;
+    d = Math.max(0.5, d);
+    // What he has run already is not counted twice.
+    this.back = Math.max(0, this.d - d);
+    this.dist += Math.max(0, d - this.d);
+    this.d = d;
+    for (const o of s.obstacles) if (!o.gone && o.d > d - 2 && o.d < d + 15) { o.gone = true; this.emit('clear', o); }
+    this.lane = Math.max(-1, Math.min(1, Math.round(this.x / LANE)));
+    this.x = this.lane * LANE;
+    Object.assign(this, { y: 0, vy: 0, slide: 0, buffer: null, wantTurn: 0, near: 0, hurt: 2.2, speed: 6, jet: false, chain: 0, left: null, state: 'run' });
+  }
+
   step(dt) {
     if (this.state !== 'run') return;
     const s = this.seg;
@@ -167,7 +184,7 @@ export class Run {
     this.speed += (top - this.speed) * Math.min(1, dt * (this.speed < top ? 1.5 : 2.5));
     const move = this.speed * dt;
     this.d += move;
-    this.dist += move;
+    if (this.back > 0) this.back -= move; else this.dist += move;
 
     const tx = this.lane * LANE;
     const dx = tx - this.x;

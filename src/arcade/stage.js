@@ -8,6 +8,7 @@ import { Sky, LIGHT } from '../game/sky.js';
 import { air, load, mat, ready, setSharpness } from '../game/mats.js';
 import { Kit, letters, plane } from '../game/kit.js';
 import { Runner } from '../game/people.js';
+import { carry, guard, under } from '../game/care.js';
 
 export { THREE, Kit, LIGHT, air, letters, mat, plane };
 const DEV = import.meta.env.DEV;
@@ -19,30 +20,36 @@ export const mix = (a, b, k) => a + (b - a) * k;
 export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const turnTo = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 export const rng = (seed) => { let a = (Math.floor(seed) * 2654435761) >>> 0 || 1; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
-export const COLOURS = ['#ffc926', '#3fd0ff', '#ff6fb5', '#6fe07a'];
+// A colour belongs to a player for as long as the room lives. COLOURS goes by the place in the present stage,
+// and seat(i) is the player's own number, whatever his place is.
+export const PALETTE = ['#ffc926', '#3fd0ff', '#ff6fb5', '#6fe07a'];
+export const COLOURS = [...PALETTE];
+const seats = [0, 1, 2, 3];
+export const seat = (i) => seats[i] ?? i;
+export const dye = (c = []) => [...c, ...[0, 1, 2, 3].filter((x) => !c.includes(x))].forEach((s, i) => { seats[i] = s; COLOURS[i] = PALETTE[s]; });
 export const ART = '/race/3/';
 
 // How much this machine can carry: 0 light, 1 middle, 2 everything.
+const asked = /^[012]$/.test(query.get('q'));
 function guess() {
-  const q = query.get('q');
-  if (/^[012]$/.test(q)) return Number(q);
+  if (asked) return Number(query.get('q'));
   if ((navigator.deviceMemory || 8) < 4) return 0;
   return matchMedia('(pointer: coarse)').matches ? 1 : 2;
 }
 // Steps down one at a time: fewer pixels, no glow, fewer still. A step that does not help is taken back.
 const DOWN = [[1, false], [0.84, false], [0.84, true], [0.7, true], [0.58, true]];
 
+export const able = () => carry(guess(), asked);
+
 export class Stage {
-  constructor(view) {
+  // level: what able() found
+  constructor(view, level, poster) {
     this.view = view;
-    this.level = guess();
+    this.level = level;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 900);
-    this.gl = new THREE.WebGLRenderer({ canvas: view, antialias: this.level === 0, powerPreference: 'high-performance', stencil: false });
-    const { gl, level } = this;
-    gl.shadowMap.enabled = true;
-    gl.shadowMap.type = THREE.PCFShadowMap;
-    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    this.make(view);
+    const { gl } = this;
     setSharpness(Math.min(gl.capabilities.getMaxAnisotropy(), [2, 4, 8][level]), level);
     if (level > 0) this.lens = new Lens(gl, level === 2 ? 4 : 2);
     this.scale = 1;
@@ -57,8 +64,7 @@ export class Stage {
     this.pulse();
     this.size();
     addEventListener('resize', () => { this.size(); this.onSize?.(); if (this.idle) this.draw(); });
-    view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.onLost?.(); });
-    view.addEventListener('webglcontextrestored', () => { this.size(); this.wake(); });
+    guard(view, { poster, hold: () => this.onLost?.(), back: () => this.again(), anew: () => this.anew(poster) });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.wake(); });
     this.pump = setInterval(() => { while (this.prep()); }, 30);
   }
@@ -75,6 +81,7 @@ export class Stage {
 
   // Inside: what shiny things reflect comes from a photographed room.
   async indoors(name, power = 1, rot = 0) {
+    this.within = [name, power, rot];
     this.envs ??= new Map();
     if (!this.envs.has(name)) {
       const t = await new EXRLoader().loadAsync(`${ART}${name}.exr`);
@@ -89,6 +96,30 @@ export class Stage {
     this.scene.environmentRotation.y = rot;
     this.scene.background ??= new THREE.Color('#050607');
   }
+
+  make(canvas) {
+    const gl = new THREE.WebGLRenderer({ canvas, antialias: this.level === 0, powerPreference: 'high-performance', stencil: false });
+    gl.shadowMap.enabled = true;
+    gl.shadowMap.type = THREE.PCFShadowMap;
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    this.gl = gl;
+  }
+
+  again() { this.relight(); this.size(); this.draw(); this.wake(); }
+
+  // The browser did not give the picture back: a new, light one takes its place, and the game goes on.
+  anew(poster) {
+    const canvas = under(this.view);
+    const old = this.gl;
+    this.level = 0;
+    try { this.make(canvas); } catch (e) { canvas.remove(); this.gl = old; throw e; }
+    this.lens = null;
+    if (this.sky) { this.sky.gl = this.gl; const { shadow } = this.sky.sun; shadow.mapSize.setScalar(1024); shadow.map = null; }
+    guard(canvas, { poster, hold: () => this.onLost?.(), back: () => this.again() });
+    this.again();
+  }
+
+  relight() { this.sky?.relight(); if (this.within) { this.envs.clear(); this.indoors(this.within[0], this.scene.environmentIntensity, this.within[2]).catch(() => {}); } }
 
   haze(colour, much, sunny = '#000000') { air.uAirColour.value.set(colour); air.uAir.value = much; air.uAirSun.value.set(sunny); }
 
@@ -238,6 +269,9 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
+  // Looks at a point; with k below 1 the eye travels there instead of jumping.
+  look(x, y, z, k = 1) { (this.mark ??= new THREE.Vector3(x, y, z)).lerp(at.set(x, y, z), k); this.camera.lookAt(this.mark); }
+
   // The angle of view for a wide screen, opened up on a narrow one so that `wide` degrees still fit across.
   fov(v, wide = 34) { const a = this.camera.aspect; return Math.max(v, (Math.atan(Math.tan((wide * deg) / 2) / a) * 2) / deg); }
 }
@@ -245,6 +279,35 @@ const UP = new THREE.Vector3(0, 1, 0);
 const side = new THREE.Vector3();
 const top = new THREE.Vector3();
 const at = new THREE.Vector3();
+
+// Follows a value with a soft start and a soft stop, however far it is.
+export class Glide {
+  constructor(v) { this.v = v; this.s = 0; }
+
+  to(x, time, dt) {
+    if (!(dt > 0)) return this.v;
+    const w = 2 / time;
+    const q = w * dt;
+    const e = 1 / (1 + q + 0.48 * q * q + 0.235 * q * q * q);
+    const d = this.v - x;
+    const t = (this.s + w * d) * dt;
+    this.s = (this.s - w * t) * e;
+    this.v = x + (d + t) * e;
+    return this.v;
+  }
+}
+
+// How a finger or a mouse left the glass: from where to where, and how fast (heights of the screen in a second).
+// A drag that came in one jump, as from a very slow page, still counts as a swipe of ordinary speed.
+export function flick(t, H, span = 170) {
+  const now = performance.now();
+  let late = t.path.filter((p) => now - p[2] < span);
+  const few = t.path.length <= 3;
+  if (few || late.length < 2) late = [[t.x0, t.y0, t.t0], [t.x, t.y, now]];
+  const [a, b] = [late[0], late.at(-1)];
+  const ms = few ? clamp(b[2] - a[2], 170, 320) : Math.max(14, b[2] - a[2]);
+  return { a, b, up: (a[1] - b[1]) / H / (ms / 1000), fast: Math.hypot(b[0] - a[0], b[1] - a[1]) / H / (ms / 1000), far: (t.y0 - t.y) / H };
+}
 
 // Short-lived bright or dusty specks, all in one draw.
 export class Sparks {

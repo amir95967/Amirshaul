@@ -1,5 +1,5 @@
 // A wingsuit in a canyon: rings, rock on both sides, and points for nerve.
-import { COLOURS, Sparks, THREE, air, clamp, from, mat, mix, puff, rng, smooth, tag } from '../stage.js';
+import { COLOURS, seat, Sparks, THREE, air, clamp, from, mat, mix, puff, rng, smooth, tag } from '../stage.js';
 import { Kit, crown } from '../../game/kit.js';
 import { breathe, ground } from '../../game/mats.js';
 import { Crowd } from '../../game/people.js';
@@ -23,6 +23,7 @@ const DIVE = { ...FLY, pitch: 90, nod: -34, wideL: 36, wideR: 36, outL: 9, outR:
 const FLARE = { ...FLY, pitch: 68, bend: -4, nod: -36, wideL: 70, wideR: 70, outL: 22, outR: 22, armL: 8, armR: 8, elbL: 16, elbR: 16 };
 const HANG = { pitch: 6, bend: 4, nod: -6, hipL: 34, hipR: 28, kneeL: 40, kneeR: 34, footL: -20, footR: -20, outL: 6, outR: 6, armL: 160, armR: 160, wideL: 20, wideR: 20, elbL: 30, elbR: 30 };
 const STAND = { pitch: 1, bend: 4, nod: -3, hipL: 3, hipR: 3, kneeL: 5, kneeR: 5, outL: 7, outR: 7, armL: 6, armR: 6, wideL: 30, wideR: 30, elbL: 12, elbR: 12 };
+const CROUCH = { pitch: 14, bend: 26, nod: -18, hipL: 62, hipR: 62, kneeL: 82, kneeR: 82, outL: 8, outR: 8, armL: -34, armR: -34, wideL: 44, wideR: 44, elbL: 10, elbR: 10, y: -0.24 };
 const HIP = 0.98; // how high the hips are on a standing person; in the air he turns around them
 const UP = new THREE.Vector3(0, 1, 0);
 const v1 = new THREE.Vector3();
@@ -327,6 +328,7 @@ export default class Wing {
     this.shake = 0;
     this.white = 0;
     this.canopy.visible = false;
+    this.flown = 0;
     const many = set.solo ? 1 : set.players.length;
     for (const u of set.solo ? [{ i: 0, me: true }] : set.players) {
       const mine = set.solo || u.me;
@@ -336,6 +338,7 @@ export default class Wing {
       if (mine) { this.me = k; k.who = this.amir; } else { k.tag = tag(this.stage.scene, u.name, COLOURS[u.i]); this.friend(k); }
       this.flyers.push(k);
     }
+    this.ledge(many);
     this.eye = this.me;
     this.loops.forEach((m) => { m.visible = true; });
     this.light(true);
@@ -343,12 +346,55 @@ export default class Wing {
 
   friend(k) {
     this.friends ??= new Map();
-    const cast = [1, 3, 4, 6][k.n];
+    const cast = [1, 3, 4, 6][seat(k.n)];
     if (!this.friends.has(cast)) this.friends.set(cast, other(this.stage, this.crowd, cast, COLOURS[k.n]).then((p) => { if (p) this.suit(p, COLOURS[k.n]); return p; }));
     this.friends.get(cast).then((p) => { if (p && this.flyers.includes(k)) { k.who = p; p.show(true); } });
   }
 
   go() { this.on = true; }
+
+  // What they all stand on until the start: a tower of rock with room for everybody, and a boulder for each.
+  ledge(many) {
+    const { C, stage, me } = this;
+    this.tower?.traverse((m) => { if (m.own) m.geometry.dispose(); });
+    if (this.tower) stage.scene.remove(this.tower);
+    this.tower = new THREE.Group();
+    if (this.rock) this.rock.visible = false;
+    const rock = new THREE.Color(ROCK[this.set.level]);
+    const x = C.mid(0);
+    const top = me.y - 0.95;
+    const tall = top - C.bottom(0) + 5;
+    const g = new THREE.CylinderGeometry(2.6, 6, tall, 36, 34);
+    const p = g.attributes.position;
+    const { uv } = g.attributes;
+    const c = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i += 1) {
+      const y = p.getY(i);
+      const a = Math.atan2(p.getZ(i), p.getX(i));
+      const f = 1 + 0.07 * Math.sin(a * 3 + y * 0.21) + 0.06 * Math.sin(y * 0.8) + 0.05 * Math.sin(a * 7 + y * 0.4);
+      const wide = Math.cos(a) * (many - 1) * 3;
+      p.setX(i, p.getX(i) * f + (Math.hypot(p.getX(i), p.getZ(i)) > 0.1 ? wide : 0));
+      p.setZ(i, p.getZ(i) * f);
+      uv.setXY(i, (a / 6.283) * 2.4, y / 15);
+      const d = 0.78 + 0.22 * Math.sin(y * 0.7);
+      c.set([rock.r * d, rock.g * d, rock.b * d], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, this.both('strata'));
+    m.own = true;
+    m.position.set(x, top - tall / 2, 0);
+    this.tower.add(m);
+    for (const k of this.flyers) {
+      const b = new THREE.Mesh(this.stone, this.both('strata'));
+      b.scale.set(2.2, 1.5, 2.2);
+      b.rotation.y = k.n * 1.9;
+      b.position.set(k.x, me.y - 1.52, 0);
+      this.tower.add(b);
+    }
+    this.tower.traverse((q) => { q.castShadow = true; q.receiveShadow = true; });
+    stage.scene.add(this.tower);
+  }
 
   tick(dt, live) {
     const { stage, shell, me } = this;
@@ -358,6 +404,8 @@ export default class Wing {
     this.sparks.step(dt);
     if (this.menu) { this.menu += dt; this.idle(); return; }
     if (!this.set) return;
+    if (this.on) this.flown += dt;
+    if (this.tower) this.tower.visible = me.s < 260;
     if (live && !this.end) {
       const st = shell.stick;
       const { keys } = shell;
@@ -423,6 +471,18 @@ export default class Wing {
     if (!p) return;
     const done = k === this.me && this.end;
     p.root.position.set(k.x, k.y, -k.s);
+    // Standing on the rock, then off it with a leap
+    const stand = done ? 0 : 1 - smooth(0.05, 0.6, this.flown);
+    p.root.position.y += stand * (HIP - 0.38) + (stand && stand < 1 ? Math.sin(stand * Math.PI) * 0.35 : 0);
+    if (!this.on) {
+      face(p.root, Math.sin(k.a), 0, -Math.cos(k.a));
+      const ready = smooth(2.2, 2.9, this.intro);
+      p.to(ready > 0.5 ? CROUCH : STAND, Math.min(1, dt * 7), { nod: Math.sin(this.stage.clock * 0.9 + k.n) * 2, wideL: Math.sin(this.stage.clock * 0.7 + k.n) * 3, wideR: Math.sin(this.stage.clock * 0.7 + k.n) * 3 });
+      p.root.updateMatrixWorld(true);
+      this.sail(p, 0.5, this.stage.clock);
+      this.name(k);
+      return;
+    }
     if (done) face(p.root, Math.sin(k.a), 0, -Math.cos(k.a)); else {
       const b = k.b * 0.55;
       const c = Math.cos(b);
@@ -444,7 +504,12 @@ export default class Wing {
       this.canopy.rotation.set(Math.sin(this.stage.clock * 1.4) * 0.05, -k.a, Math.sin(this.stage.clock * 1.1) * 0.07);
       this.canopy.scale.set(0.15 + 0.85 * e, 0.3 + 0.7 * e, 0.2 + 0.8 * e);
     }
-    if (k.tag) { k.tag.position.set(k.x, k.y + 1.6, -k.s); const d = this.stage.camera.position.distanceTo(k.tag.position); const z = clamp(d * 0.06, 0.5, 5); k.tag.scale.set(1.3 * z, 0.34 * z, 1); k.tag.visible = k !== this.eye && k.s > -this.stage.camera.position.z && d < 260; p.show(Math.abs(k.s - this.eye.s) < 320); }
+    this.name(k);
+  }
+
+  name(k) {
+    const p = k.who;
+    if (k.tag) { k.tag.position.set(k.x, k.y + 1.6 + (this.on ? 0 : 0.9), -k.s); const d = this.stage.camera.position.distanceTo(k.tag.position); const z = clamp(d * 0.06, 0.5, 5); k.tag.scale.set(1.3 * z, 0.34 * z, 1); k.tag.visible = k !== this.eye && k.s > -this.stage.camera.position.z && d < 260; p.show(Math.abs(k.s - this.eye.s) < 320); }
   }
 
   look(dt) {
@@ -455,16 +520,15 @@ export default class Wing {
     if (!this.on || (this.end && this.over > 0.3)) {
       // From the front: before the start, and under the canopy
       this.intro += dt;
-      const t = this.on ? 0 : smooth(1.4, 2.8, this.intro);
+      const t = this.on ? 0 : smooth(0.9, 2.9, this.intro);
       const a = k.a + (this.on ? 2.4 : mix(0.5, Math.PI, t));
-      const d = this.on ? 11 : mix(4.2, 7.4, t);
-      v1.set(k.x + Math.sin(a) * d, k.y + (this.on ? 2.2 : mix(0.5, 2, t)), -k.s - Math.cos(a) * d);
-      if (!this.on) { v1.y = k.y + mix(0.5, 2.1, t); v1.x = k.x + Math.sin(a) * d; v1.z = -k.s - Math.cos(a) * d; }
+      const d = this.on ? 11 : mix(4.2, tall ? 7.6 : 5.8, t);
+      v1.set(k.x + Math.sin(a) * d, k.y + (this.on ? 2.2 : mix(0.7, tall ? 2.12 : 1.67, t)), -k.s - Math.cos(a) * d);
       const f = this.on ? Math.min(1, dt * 3) : 1;
       camera.position.lerp(v1, f);
       camera.up.set(0, 1, 0);
-      camera.lookAt(k.x, k.y + (this.on ? 2.4 : 0.1), -k.s - (this.on ? 0 : t * 9));
-      camera.fov = stage.fov(this.on ? 58 : 50, 40);
+      stage.look(k.x, k.y + (this.on ? 2.4 : mix(0.6, 0.3, t)), -k.s - (this.on ? 0 : t * 6), f);
+      camera.fov += (stage.fov(this.on ? 58 : mix(50, 58, t), mix(40, 50, t)) - camera.fov) * f;
       this.cam = null;
       this.lines.material.opacity = 0;
       if (stage.lens) stage.lens.out.uniforms.rush.value = 0;
@@ -488,7 +552,7 @@ export default class Wing {
     camera.position.x = clamp(camera.position.x, C.wall(cs, -1, h) + 1.4, C.wall(cs, 1, h) - 1.4);
     camera.position.y = Math.max(camera.position.y, C.bottom(cs) + 1.5);
     camera.up.set(0, 1, 0);
-    camera.lookAt(k.x + fx * 14, k.y - Math.sin(cam.b) * 14 + 1.2, -k.s + fz * 14);
+    stage.look(k.x + fx * 14, k.y - Math.sin(cam.b) * 14 + 1.2, -k.s + fz * 14, this.follow = Math.min(1, this.white ? 1 : this.flown * 1.2));
     camera.rotateZ(-cam.r);
     camera.fov = stage.fov(58 + smooth(28, 62, k.v) * 20, 50);
     if (stage.lens) stage.lens.out.uniforms.rush.value = stage.level > 1 ? smooth(34, 62, k.v) * 0.5 : 0;
@@ -537,10 +601,9 @@ export default class Wing {
 
   hud() {
     const { me, shell, C, set } = this;
-    if (this.rock) this.rock.visible = false;
     const need = Math.ceil(NEED[set.level] * C.rings.length);
-    const near = me.gap < 11 && !this.end;
-    shell.hud({ score: Math.round(me.points), sub: near ? `סלע ${Math.max(0, me.gap).toFixed(0)} מ׳` : `${Math.round(me.v * 3.6)} קמ״ש`, goal: `<b>${me.got}</b>/${C.rings.length} טבעות${me.got < need ? ` · צריך ${need}` : ''}${set.solo ? ` · מצנחים ${Math.max(0, CHUTES - me.hits)}` : ''}`, bar: me.s / C.long, others: this.flyers.filter((k) => k.far).map((k) => [k.n, k.s / C.long]) });
+    const near = this.on && me.gap < 11 && !this.end;
+    shell.hud({ score: Math.round(me.points), sub: near ? `סלע ${Math.max(0, me.gap).toFixed(0)} מ׳` : `${this.on ? Math.round(me.v * 3.6) : 0} קמ״ש`, goal: `<b>${me.got}</b>/${C.rings.length} טבעות${me.got < need && !(set.solo && this.stage.tall) ? ` · צריך ${need}` : ''}${set.solo ? ` · ${Math.max(0, CHUTES - me.hits)} מצנחים` : ''}`, bar: me.s / C.long, others: this.flyers.filter((k) => k.far).map((k) => [k.n, k.s / C.long]) });
     if (!set.solo) shell.board([...this.flyers].sort((a, b) => b.points - a.points).map((k) => [k.n, Math.round(k.points)]));
   }
 

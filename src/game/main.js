@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CHAPTERS, STAGES, TOTAL_SKILLS, partOf, seedOf, today } from './story.js';
 import { AI_TIME, HELP_TIME, Run, STEP, autopilot, moveOf } from './sim.js';
-import { Social, COLOURS, mmss } from './social.js';
+import { Social, COLOURS, PALETTE, mmss } from './social.js';
 import { Door, readCode } from './room.js';
 import { World, PLACE, HELPS, prepare, samples } from './worlds.js';
 import { Life } from './beyond.js';
@@ -17,6 +17,7 @@ import { mat, breathe, ready, release, setSharpness } from './mats.js';
 import { Sound } from './audio.js';
 import { HALF } from './track.js';
 import { every } from './ticker.js';
+import { carry, guard as keeper, under } from './care.js';
 
 const $ = (s) => document.querySelector(s);
 const chapterOf = (ci) => CHAPTERS[ci];
@@ -200,15 +201,22 @@ function standing() {
 
 let hudText = '';
 let powerText = '';
-function hud() {
+let counted2 = 0; // the number on the screen climbs to the real one
+function hud(dt = 1) {
   const place = race ? standing() : 0;
   // In a race it is the way that counts, so the way is what is shown.
-  const points = race ? Math.round(run.dist) : run.score;
-  const s = `${points}|${run.skills.length}|${place}|${rivals.size}|${run.stage}`;
+  const real = race ? Math.round(run.dist) : run.score;
+  const off = real - counted2;
+  counted2 = off < 0 || off > 6000 || dt >= 1 || !hudText ? real : counted2 + Math.min(off, Math.max(1, off * dt * 3.2));
+  const points = Math.round(counted2);
+  const lives = race ? race.lives : 0;
+  const s = `${points}|${lives}|${run.skills.length}|${place}|${rivals.size}|${run.stage}`;
   if (s !== hudText) {
     hudText = s;
     $('#score').textContent = points.toLocaleString('en-US');
     $('#sub').textContent = race ? `מטר · מקום ${place} מתוך ${rivals.size + 1}` : 'נקודות';
+    if ($('#lives').childElementCount !== (race ? LIVES : 0)) $('#lives').innerHTML = race ? '<i></i>'.repeat(LIVES) : '';
+    [...$('#lives').children].forEach((q, i) => q.classList.toggle('off', i >= lives));
   }
   road(run.progress);
   $('#ai').hidden = run.ai <= 0;
@@ -221,11 +229,12 @@ function hud() {
   on.forEach(([, v], i) => { box.children[i].lastChild.style.transform = `scaleX(${v})`; });
 }
 
-// The cable at the top: how far everybody is in this part of the stage. It fills up in half a minute or so.
+// The cable at the top: how far everybody is in this stage. The small marks are its parts.
 function road(mine) {
   const part = partOf(mode === 'watch' ? eye.progress : mine);
-  const { share } = part;
+  const share = (v) => { const q = partOf(v); return q.stage < part.stage ? 0 : q.stage > part.stage || v >= STAGES.length ? 1 : (q.n + q.share(v)) / q.of; };
   const p = share(mine);
+  if (wayFill.of !== part.of) { wayFill.of = part.of; wayFill.parentElement.style.setProperty('--n', part.of); }
   wayFill.style.transform = `scaleX(${p})`;
   wayPlug.style.right = `${p * 100}%`;
   const text = run.endless ? 'ריצה בלי סוף' : `שלב ${part.stage + 1} · ${part.name} · חלק ${part.n + 1} מתוך ${part.of}`;
@@ -287,8 +296,9 @@ function emit(what, x) {
   if (what === 'drop') { crowd.drop(x.id); world.drop(x); return; }
   const here = onRoad(run.d, run.x, run.y + 1, new THREE.Vector3());
   if (what === 'coin') { sound.play('coin', run.combo); if (run.combo % 2) burst(here, 2, ['#ffffff', '#ffc926'], 3, 0.12); return; }
-  if (what === 'skill') { x.mesh.visible = false; sound.play('skill'); burst(here, 16, PARTY, 6); toast(`כישור חדש: <bdi>${x.text}</bdi>`); return; }
+  if (what === 'skill') { x.mesh.visible = false; sound.play('skill'); burst(here, 16, PARTY, 6); toast(`כישור חדש: <bdi>${x.text}</bdi>${race ? '' : ' +200'}`); return; }
   if (what === 'shield' || what === 'magnet' || what === 'double') { x.mesh.visible = false; sound.play('help'); burst(here, 18, [HELPS[what][0], '#ffffff'], 7); pop({ shield: 'מגן: חבטה אחת בחינם', magnet: 'מגנט: כל המטבעות אליכם', double: 'מטבעות כפולים' }[what]); return; }
+  if (what === 'clear') { if (x.mesh) x.mesh.visible = false; return; }
   if (what === 'close') { sound.play('close', x); pop(`כמעט! +${25 * x}${x > 1 ? ` · רצף ${x}` : ''}`, 'near'); if (x === 5 && !race) player.medal('close'); return; }
   if (what === 'jet') { sound.play('jet'); jets += 1; burst(here, 14, ['#7fd0ff', '#ffffff'], 6, 0.2); if (jets === 10 && !race) player.medal('pilot'); return; }
   if (what === 'blocked') { x.mesh.visible = false; sound.play('smash'); burst(here, 26, [HELPS.shield[0], '#ffffff'], 8, 0.3); shake = 0.3; pop('המגן ספג'); return; }
@@ -299,7 +309,7 @@ function emit(what, x) {
     burst(here, 22, PARTY, 7, 0.3);
     sound.play(what);
     shake = what === 'stumble' ? 0.55 : 0.2;
-    if (what === 'stumble') { spotless = false; navigator.vibrate?.(60); toast(race ? 'נתקלתם<b>עוד פעם עכשיו, ואתם בחוץ</b>' : 'הכבלים מתקרבים!', race ? 'ch' : '', race ? 2200 : 1500); }
+    if (what === 'stumble') { spotless = false; navigator.vibrate?.(60); toast('הכבלים מתקרבים!', '', 1500); }
     return;
   }
   if (what === 'chapter') {
@@ -396,11 +406,11 @@ function begin(opts = {}, swing = true) {
 /* The ghost: the moves of whoever leads today, made again on the same road at the same time. */
 const GHOST = 9;
 function haunt(g) {
-  if (rivals.has(GHOST)) setRivals([...rivals].filter(([i]) => i !== GHOST).map(([i, r]) => ({ i, name: r.name })));
+  if (rivals.has(GHOST)) setRivals([...rivals].filter(([i]) => i !== GHOST).map(([i, r]) => ({ i, name: r.name, c: r.c })));
   ghost = null;
   if (!g || !Array.isArray(g.log) || g.seed !== seedOf(today())) return;
   ghost = { run: new Run({ seed: g.seed, from: 0 }), log: g.log, steps: g.steps, i: 0 };
-  setRivals([...[...rivals].map(([i, r]) => ({ i, name: r.name })), { i: GHOST, name: g.n || 'השיא שלי' }]);
+  setRivals([...[...rivals].map(([i, r]) => ({ i, name: r.name, c: r.c })), { i: GHOST, name: g.n || 'השיא שלי' }]);
 }
 async function summon() {
   const mine = saved.mine?.day === daily ? saved.mine : null;
@@ -496,18 +506,18 @@ function coach() {
 const RIVAL_LOOKS = ['kali', 'college', 'army', 'matrix'];
 // In worlds that need a suit everybody wears one.
 const rivalLook = (i, id) => (STYLE[id] || id === 'future' ? id : RIVAL_LOOKS[i % 4]);
-function dressRivals(id) { for (const [i, r] of rivals) if (r.look !== rivalLook(i, id)) { r.look = rivalLook(i, id); r.runner.dress(r.look); } }
+function dressRivals(id) { for (const r of rivals.values()) { const look = rivalLook(r.c ?? 0, id); if (r.look !== look) { r.look = look; r.runner.dress(look); } } }
 function setRivals(list) {
-  for (const [i, r] of rivals) if (!list.some((p) => p.i === i && p.name === r.name)) { scene.remove(r.runner.root, r.ring, r.tag); r.dot.remove(); r.tag.material.map.dispose(); r.tag.material.dispose(); rivals.delete(i); }
+  for (const [i, r] of rivals) if (!list.some((p) => p.i === i && p.name === r.name && (p.c ?? r.c) === r.c)) { scene.remove(r.runner.root, r.ring, r.tag); r.dot.remove(); r.tag.material.map.dispose(); r.tag.material.dispose(); rivals.delete(i); }
   for (const p of list) {
     if (rivals.has(p.i)) continue;
     const spirit = p.i === GHOST;
-    const colour = COLOURS[p.i] || '#a9dcff';
+    const colour = PALETTE[p.c] || '#a9dcff';
     const mate = new Runner();
     mate.root.scale.setScalar(1.08);
     mate.root.visible = false;
     mate.spirit = spirit;
-    const look = rivalLook(p.i, chapterOf(run?.seg.ci ?? 0).id);
+    const look = rivalLook(p.c ?? 0, chapterOf(run?.seg.ci ?? 0).id);
     mate.dress(look);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 36), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(1.6), transparent: true, opacity: 0.9, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2;
@@ -523,7 +533,7 @@ function setRivals(list) {
     const dot = document.createElement('u');
     dot.style.background = colour;
     $('.way').append(dot);
-    rivals.set(p.i, { name: p.name, runner: mate, ring, tag, dot, to: null, age: 0, d: 0, x: 0, y: 0, seg: -1, face: 0, spirit, look, gone: 0 });
+    rivals.set(p.i, { name: p.name, c: p.c, runner: mate, ring, tag, dot, to: null, age: 0, d: 0, x: 0, y: 0, seg: -1, face: 0, spirit, look, gone: 0 });
   }
 }
 
@@ -581,7 +591,8 @@ function drawRivals(dt) {
 /* ------------------------------------------------- cameras on the wall -- */
 // After being out of a race the others are watched the way a guard would: from fixed cameras along the road.
 const eye = { i: -1, cam: null, no: 0, progress: 0, idle: 0, look: new THREE.Vector3(), fov: 40 };
-const running = () => [...rivals].filter(([i, r]) => i !== GHOST && r.to && r.to.state === 'run' && r.age < 9).map(([i]) => i);
+// Only those whose picture is coming in right now.
+const running = () => [...rivals].filter(([i, r]) => i !== GHOST && r.to && r.to.state === 'run' && r.age < 1.6).map(([i]) => i);
 
 function glitch() { const c = $('#cam'); c.classList.remove('cut'); c.getBoundingClientRect(); c.classList.add('cut'); }
 
@@ -615,16 +626,18 @@ function guard(dt) {
   const r = rivals.get(eye.i);
   if (!r?.to) { if (!watch()) eye.idle += dt; return; }
   const s = r.to;
-  if (s.state !== 'run' || r.age > 9) { eye.idle += dt; if (eye.idle > 2.6) { eye.idle = 0; watch(); } } else eye.idle = 0;
+  // Nothing from him for a moment: over to somebody else, or to the results as they stand.
+  const mute = r.age > 1.6;
+  if (s.state !== 'run' || mute) { eye.idle += dt; if (eye.idle > (mute ? 1 : 2.6)) { if (watch()) eye.idle = 0; else if (eye.idle > 4) { eye.idle = 0; show('raced'); social.show(); return; } } } else eye.idle = 0;
   if (run.seg.id !== s.seg) roadTo(s.seg);
   eye.progress = s.progress;
   run.d = r.seg === s.seg ? r.d : s.d;
   run.x = r.x;
   road(race.mine || 0);
   const place = 1 + [...rivals.values()].filter((q) => q !== r && q.to && q.to.progress > s.progress).length + ((race.mine || 0) > s.progress ? 1 : 0);
-  const mine = race.mine >= STAGES.length ? 'סיימתם את המרוץ!' : `נפסלתם אחרי ${Math.round(race.dist || 0).toLocaleString('en-US')} מטר. התוצאות יופיעו כשכולם יסיימו.`;
+  const mine = race.mine >= STAGES.length ? 'סיימתם את המרוץ!' : `סיימתם עם ${Math.round(race.dist || 0).toLocaleString('en-US')} מטר. התוצאות יופיעו כשכולם יסיימו.`;
   if ($('#cam-me').textContent !== mine) $('#cam-me').textContent = mine;
-  const where = s.state === 'run' ? (r.age > 2 ? 'אין אות כרגע' : chapterOf(run.seg.ci).title) : s.state === 'win' ? 'עבר בדלת האחרונה' : 'נפסל';
+  const where = s.state === 'run' ? (mute ? 'מחכים לתמונה ממנו' : chapterOf(run.seg.ci).title) : s.state === 'win' ? 'עבר בדלת האחרונה' : 'נפל';
   const text = `מקום ${place} · ${where}`;
   if ($('#cam-at').textContent !== text) $('#cam-at').textContent = text;
 }
@@ -716,6 +729,7 @@ function counted() {
   return left <= 0;
 }
 
+const LIVES = 3; // how many times one may fall in a race
 const game = {
   saved,
   save,
@@ -736,8 +750,9 @@ const game = {
   },
   watch: () => mode === 'watch' || (!!race && watch()),
   said(who, text) { talk(who, text); },
+  news(text) { if (mode !== 'over' && mode !== 'win') toast(text, 'ch', 2600); },
   race({ seed, o }, wait) {
-    race = { start: performance.now() + wait, done: false, over: false, mine: 0, dist: 0, stage: Math.min(STAGES.length - 1, Math.max(0, Math.round(Number(o?.stage) || 0))) };
+    race = { start: performance.now() + wait, done: false, over: false, mine: 0, dist: 0, lives: LIVES, did: false, stage: Math.min(STAGES.length - 1, Math.max(0, Math.round(Number(o?.stage) || 0))) };
     away = 0;
     eye.i = -1;
     ticks = 9;
@@ -760,6 +775,23 @@ const game = {
   },
 };
 
+// Fell in a race, and has another try: up again on the same spot, while the others run on.
+function getUp() {
+  race.lives -= 1;
+  run.rise();
+  ending = 0;
+  spare = 0;
+  killer = null;
+  tape = [];
+  gap = 14;
+  shake = 0;
+  runner.rise();
+  flash();
+  hudText = '';
+  sound.start();
+  toast(`קמים וממשיכים<b>${race.lives === 1 ? 'ניסיון אחרון' : `נשארו ${race.lives} ניסיונות`}</b>`, 'ch', 1900);
+}
+
 // Done with the race, at the last door or before it. From here on he watches.
 function raced() {
   const won = run.state === 'win';
@@ -768,18 +800,18 @@ function raced() {
   race.dist = run.dist;
   player.earn(run.score);
   sound.stop();
-  if (!won) { flash(); toast('נפסלתם<b>עוברים למצלמות</b>', 'ch', 2600); }
+  if (!won) { flash(); toast('נגמרו הניסיונות<b>צופים בשאר</b>', 'ch', 2600); }
   show('raced');
-  social.room?.end(won ? (performance.now() - race.start) / 1000 : null, race.mine, run.dist);
+  social.room?.end(won ? (performance.now() - race.start) / 1000 : null, race.mine, run.dist, race.did);
   social.show();
 }
 
 // A word from somebody in the room.
-function talk({ name, i, mine }, text) {
+function talk({ name, c, mine }, text) {
   const el = document.createElement('p');
   const b = document.createElement('b');
   b.textContent = mine ? 'אתם' : name;
-  b.style.color = COLOURS[i];
+  b.style.color = PALETTE[c] || '#fff';
   el.append(b, text);
   $('#talks').append(el);
   while ($('#talks').children.length > 3) $('#talks').firstChild.remove();
@@ -860,12 +892,13 @@ function tick(dt) {
     }
     if (api.still) world.work(0, 1e9);
     // Away in another tab during a race: for a while he finds the way by himself.
+    if (race && api.auto) race.did = true;
     if (api.auto || (race && away < 20 && asleep())) autopilot(run, { slip: api.slip || 0 });
-    hud();
+    hud(dt);
   }
   if (ending) {
     ending += dt;
-    if (mode === 'run' && ending > (run.state === 'win' ? 0.75 : race ? 1.7 : 1.25)) finish();
+    if (mode === 'run' && race && !race.done && race.lives > 1 && run.state !== 'win') { if (ending > 1.1) getUp(); } else if (mode === 'run' && ending > (run.state === 'win' ? 0.75 : race ? 1.7 : 1.25)) finish();
   }
   if (mode === 'watch') guard(dt);
   if (race && !race.done && social.room && performance.now() - told > 95) { told = performance.now(); social.room.at(run); }
@@ -1115,13 +1148,14 @@ function size() {
 /* --------------------------------------------------------- controls -- */
 // A game controller: the stick or the arrows to move, A to jump, B to duck, Start for a break.
 let held = '';
+function act(what) { if (race) race.did = true; run.input(what); }
 function pad() {
   const g = navigator.getGamepads?.().find?.((q) => q?.connected);
   if (!g) return;
   const b = (i) => !!g.buttons[i]?.pressed;
   const [x, y] = g.axes;
   const what = b(14) || x < -0.55 ? 'left' : b(15) || x > 0.55 ? 'right' : b(12) || b(0) || y < -0.65 ? 'jump' : b(13) || b(1) || y > 0.65 ? 'slide' : b(9) ? 'pause' : '';
-  if (what !== held) { held = what; if (what === 'pause') { if (mode === 'run') pause(); } else if (what && mode === 'run' && (!race || performance.now() > race.start)) run.input(what); else if (b(0) && mode === 'over') $('#again').click(); }
+  if (what !== held) { held = what; if (what === 'pause') { if (mode === 'run') pause(); } else if (what && mode === 'run' && (!race || performance.now() > race.start)) act(what); else if (b(0) && mode === 'over') $('#again').click(); }
 }
 
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide' };
@@ -1136,7 +1170,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' || /^[pPפ]$/.test(e.key)) { if (mode === 'paused' || !$('#paused').hidden) resume(); else if (mode === 'run') pause(); return; }
   if (mode !== 'run' || !KEYS[e.code] || (race && performance.now() < race.start)) return;
   e.preventDefault();
-  if (!e.repeat) run.input(KEYS[e.code]);
+  if (!e.repeat) act(KEYS[e.code]);
 });
 
 addEventListener('keyup', (e) => { if (e.code === 'Space' && (mode === 'over' || mode === 'win' || mode === 'raced') && performance.now() - since < 900) e.preventDefault(); });
@@ -1168,7 +1202,7 @@ view.addEventListener('pointermove', (e) => {
   // One finger can chain moves, as long as each goes a new way.
   if (what === from.last) return;
   from.last = what;
-  if (!race || performance.now() > race.start) run.input(what);
+  if (!race || performance.now() > race.start) act(what);
 });
 const lift = () => { from = null; };
 view.addEventListener('pointerup', lift);
@@ -1238,7 +1272,7 @@ document.querySelectorAll('.shot').forEach((b) => b.addEventListener('click', as
     const c = chapterOf(run.seg.ci);
     const back = pose();
     draw();
-    const file = new File([await resultCard(view, { score: run.score.toLocaleString('en-US'), line: run.state === 'win' ? 'סיימתי את כל ארבעת השלבים' : run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר בלי סוף` : daily ? `מסלול היום, עד ${c.title}` : `הגעתי עד ${c.title}`, note: 'תעקפו אותי?' }).finally(back)], 'mirutz-hahaim.jpg', { type: 'image/jpeg' });
+    const file = new File([await resultCard(gl.domElement, { score: run.score.toLocaleString('en-US'), line: run.state === 'win' ? 'סיימתי את כל ארבעת השלבים' : run.endless ? `${Math.round(run.dist).toLocaleString('en-US')} מטר בלי סוף` : daily ? `מסלול היום, עד ${c.title}` : `הגעתי עד ${c.title}`, note: 'תעקפו אותי?' }).finally(back)], 'mirutz-hahaim.jpg', { type: 'image/jpeg' });
     const url = 'https://www.amirshaul.online/game';
     const text = `עשיתי ${run.score.toLocaleString('en-US')} נקודות במירוץ החיים של אמיר שאול. תעקפו אותי?`;
     if (touch.matches && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text: `${text} ${url}` }); told.textContent = 'נשלח. עכשיו תורם לנסות.'; } else {
@@ -1306,11 +1340,35 @@ function rehearse() {
   return Promise.all([done, main]).then(() => g.parts.clear());
 }
 
+function picture(canvas) {
+  gl = new THREE.WebGLRenderer({ canvas, antialias: level === 0, powerPreference: 'high-performance', stencil: false });
+  gl.shadowMap.enabled = true;
+  gl.shadowMap.type = THREE.PCFShadowMap;
+  gl.toneMapping = THREE.ACESFilmicToneMapping;
+}
+// The picture is here again after the browser had taken it away.
+function restored() { sky.relight(); size(); sky.step(0.001, scene.environmentRotation.y); draw(); wake(); }
+// The browser did not give it back: a new, light one takes its place, and the race goes on.
+const POSTER = '/race/3/card-run.webp';
+const holdOn = () => { if (!race) pause(); };
+function anew() {
+  const canvas = under(view);
+  const old = gl;
+  level = 0;
+  try { picture(canvas); } catch (e) { canvas.remove(); gl = old; throw e; }
+  lens = null;
+  sky.gl = gl;
+  sky.sun.shadow.mapSize.setScalar(1024);
+  sky.sun.shadow.map = null;
+  keeper(canvas, { poster: POSTER, hold: holdOn, back: restored });
+  restored();
+}
+
 async function boot() {
   pulse();
-  level = guess();
+  level = await carry(guess(), !!asked);
   try {
-    gl = new THREE.WebGLRenderer({ canvas: view, antialias: level === 0, powerPreference: 'high-performance', stencil: false });
+    picture(view);
   } catch {
     $('#menu').hidden = true;
     $('#hud').hidden = true;
@@ -1320,9 +1378,6 @@ async function boot() {
     if (code) { const door = new Door(code, { flat: true, change: () => {} }); addEventListener('pagehide', () => door.close()); }
     return;
   }
-  gl.shadowMap.enabled = true;
-  gl.shadowMap.type = THREE.PCFShadowMap;
-  gl.toneMapping = THREE.ACESFilmicToneMapping;
   setSharpness(Math.min(gl.capabilities.getMaxAnisotropy(), [2, 4, 8][level]), level);
   if (level > 0) lens = new Lens(gl, level === 2 ? 4 : 2);
   const button = $('#play');
@@ -1357,8 +1412,7 @@ async function boot() {
   scene.add(runner.root, foot, monster.root, monster.shadow, coins, bits);
   size();
   addEventListener('resize', () => { size(); if (mode === 'paused' || mode === 'win' || mode === 'over') draw(); });
-  view.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (!race) pause(); });
-  view.addEventListener('webglcontextrestored', () => { size(); wake(); });
+  keeper(view, { poster: POSTER, hold: holdOn, back: restored, anew });
   muteLook();
 
   const [a, b] = await Promise.allSettled([

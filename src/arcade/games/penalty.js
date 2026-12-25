@@ -1,5 +1,5 @@
 // Penalties: once at the spot, once between the posts.
-import { COLOURS, Kit, Sparks, THREE, clamp, from, mat, mix, rng, smooth } from '../stage.js';
+import { COLOURS, Kit, Sparks, THREE, clamp, flick, from, mat, mix, rng, smooth } from '../stage.js';
 import { count } from '../list.js';
 import { breathe } from '../../game/mats.js';
 import { Body, Crowd, pose } from '../../game/people.js';
@@ -71,7 +71,7 @@ export default class Penalty {
     const m = breathe(new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
     this.mitts ??= [];
     root.updateMatrixWorld(true);
-    root.traverse((o) => { if (!/^Bip01_[LR]_Hand$/.test(o.name)) return; const g = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), m); g.scale.set(0.105, 0.05, 0.075); g.position.set(0.085, 0, 0); g.castShadow = true; g.frustumCulled = false; g.userData.root = root; o.add(g); this.mitts.push(g); });
+    root.traverse((o) => { if (!/^Bip01_[LR]_Hand$/.test(o.name)) return; const g = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), m); g.scale.set(0.098, 0.042, 0.064); g.position.set(0.082, 0, 0); g.castShadow = true; g.frustumCulled = false; g.userData.root = root; o.add(g); this.mitts.push(g); });
   }
 
   things() {
@@ -151,7 +151,7 @@ export default class Penalty {
   }
 
   /* ---- a match ---- */
-  show(n) { this.set = null; this.menu = 0.001; this.field(n); this.phase = 'menu'; this.place(); this.ball.position.set(0.45, BALL, SPOT - 0.4); this.dressed(true); }
+  show(n) { this.set = null; this.menu = 0.001; this.field(n); this.phase = 'menu'; this.place(); this.ball.position.set(0.45, BALL, SPOT - 0.4); this.dressed(false); }
 
   // Only a keeper wears gloves.
   dressed(on) { for (const g of this.mitts) if (g.userData.root === this.me.root) g.visible = on; }
@@ -188,7 +188,9 @@ export default class Penalty {
   setup() {
     const w = this.who(this.n);
     Object.assign(this, w);
+    const was = this.role;
     this.role = w.kicker === this.self ? 'kick' : w.keeper === this.self ? 'keep' : 'see';
+    if (was && was !== this.role && this.n) this.shell.cut();
     this.shot = null;
     this.dive = null;
     this.result = null;
@@ -260,12 +262,8 @@ export default class Penalty {
     if (this.role === 'keep') { this.leap(t.x - t.x0, t.y0 - t.y); return; }
     if (this.role !== 'kick' || this.phase !== 'aim') return;
     const g = this.onGoal(t.x, t.y);
-    const now = performance.now();
-    const late = t.path.filter((v) => now - v[2] < 200);
-    const l = (t.y0 - t.y) / this.stage.H;
-    if (!g || l < 0.06 || late.length < 2) { this.aimAt = null; return; }
-    const ms = Math.max(16, late.at(-1)[2] - late[0][2]);
-    const speed = Math.hypot(late.at(-1)[0] - late[0][0], late.at(-1)[1] - late[0][1]) / this.stage.H / (ms / 1000);
+    const { far, fast: speed } = flick(t, this.stage.H, 200);
+    if (!g || far < 0.06) { this.aimAt = null; this.shell.hint('מחליקים מהכדור אל הפינה שבחרתם'); return; }
     // How much the way of the finger bows to one side
     const mid = t.path[Math.floor(t.path.length / 2)];
     const bow = ((mid[0] - t.x0) * (t.y - t.y0) - (mid[1] - t.y0) * (t.x - t.x0)) / (Math.hypot(t.x - t.x0, t.y - t.y0) ** 2 || 1);

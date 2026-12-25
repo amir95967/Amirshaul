@@ -88,7 +88,7 @@ export class Slope {
 }
 
 export class Skier {
-  constructor(slope, x = 0) { Object.assign(this, { slope, s: 0, x, a: 0, v: 9, y: slope.high(0, x), vy: 0, air: 0, on: true, fall: 0, safe: 0, gate: 0, got: 0, row: 0, best: 0, jumps: 0, points: 0, t: 0, done: false, over: '', news: [], i: 0, tail: -110 }); }
+  constructor(slope, x = 0) { Object.assign(this, { slope, s: 0, x, a: 0, v: 3.4, y: slope.high(0, x), vy: 0, air: 0, on: true, fall: 0, safe: 0, gate: 0, got: 0, row: 0, best: 0, jumps: 0, points: 0, t: 0, done: false, over: '', news: [], i: 0, tail: -110 }); }
 
   // steer −1..1; tuck: crouched low
   step(h, steer, tuck) {
@@ -113,6 +113,8 @@ export class Skier {
       const down = -(fall * c + across * n);
       const edge = Math.abs(want - this.a) * 5 + Math.abs(n) * 2.6;
       this.v += (G * 1.6 * down - 0.55 - edge * 0.3 * Math.min(1, this.v / 17) - this.v * this.v * (tuck ? 0.0044 : 0.0078)) * h;
+      // A push with the poles gets him going.
+      if (this.t < 1.2) this.v += 4.6 * h;
       this.v = Math.max(3.4, Math.min(41, this.v));
     }
     this.s += this.v * c * h;

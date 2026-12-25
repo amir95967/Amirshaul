@@ -1,5 +1,5 @@
 // Down the mountain between the gates, with the snow coming after.
-import { COLOURS, Kit, Sparks, THREE, air, clamp, from, mat, mix, plane, rng, smooth, tag } from '../stage.js';
+import { COLOURS, seat, Kit, Sparks, THREE, air, clamp, from, mat, mix, plane, rng, smooth, tag } from '../stage.js';
 import { crown } from '../../game/kit.js';
 import { breathe } from '../../game/mats.js';
 import { Crowd } from '../../game/people.js';
@@ -30,6 +30,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 export default class Ski {
   constructor(stage, shell) {
     Object.assign(this, { stage, shell, way: true, sides: true, cap: 60, slopes: new Map(), skiers: [], built: -1 });
+    this.pads = [{ id: 'left', label: 'שמאלה', side: 'l', arrow: -1 }, { id: 'right', label: 'ימינה', side: 'r', arrow: 1 }, { id: 'tuck', label: 'להתכופף', side: 'r', y: 100 }];
     this.wind = new Hum(shell.sound, 'wind');
     this.thunder = new Hum(shell.sound, 'roll');
   }
@@ -358,7 +359,7 @@ export default class Ski {
   // Somebody else on skis; the figure is fetched the first time it is needed.
   friend(k) {
     this.friends ??= new Map();
-    const cast = [1, 3, 4, 6][k.n];
+    const cast = [1, 3, 4, 6][seat(k.n)];
     if (!this.friends.has(cast)) this.friends.set(cast, other(this.stage, this.crowd, cast, COLOURS[k.n]).then((p) => { if (p) this.equip(p, COLOURS[k.n]); return p; }));
     this.friends.get(cast).then((p) => { if (p && this.skiers.includes(k)) { k.who = p; p.show(true); p.now.set(this.amir.now); } });
   }
@@ -377,7 +378,7 @@ export default class Ski {
     if (!this.set) return;
     if (live && !this.end) {
       const steer = this.robot ? this.robot[0] : shell.steer();
-      const tuck = this.robot ? this.robot[1] : shell.keys.has('ArrowDown') || shell.keys.has('KeyS') || shell.keys.has('Space') || shell.touches.size > 1;
+      const tuck = this.robot ? this.robot[1] : shell.keys.has('ArrowDown') || shell.keys.has('KeyS') || shell.keys.has('Space') || shell.held.has('tuck') || shell.touches.size > 1;
       this.steer = (this.steer || 0) + (steer - (this.steer || 0)) * Math.min(1, dt * 14);
       this.low = tuck;
       const n = Math.ceil(dt / 0.012);
@@ -485,13 +486,13 @@ export default class Ski {
     if (!this.on) {
       // The mountain wakes up behind him; then the camera comes round.
       this.intro += dt;
-      const t = smooth(1.5, 2.7, this.intro);
+      const t = smooth(0.8, 2.9, this.intro);
       const a = mix(0.35, Math.PI, t);
       const d = mix(4.6, tall ? 7 : 5.8, t);
       const cx = k.x + Math.sin(a) * d * (t < 1 ? 1 : 0);
       const cs = k.s + Math.cos(a) * d;
       camera.position.set(cx, Math.max(S.land(cs, cx) + 0.9, k.y + mix(0.9, 2.5, t)), -cs);
-      camera.lookAt(mix(k.x, k.x, t), mix(k.y + 2.6, k.y + 0.4, t), -mix(k.s - 5, k.s + 7, t));
+      this.stage.look(k.x, mix(k.y + 1.9, k.y + 0.6, t), -(k.s + mix(-1.5, 4, t)));
       camera.fov = this.stage.fov(mix(52, 58, t), 44);
       this.view = { x: k.x, h: camera.position.y - k.y, a: 0 };
       this.stage.focus(k.x, k.y, -k.s);
@@ -506,7 +507,7 @@ export default class Ski {
       const cs = k.s + Math.cos(a) * d;
       const y = Math.max(S.land(cs, cx) + 0.8, k.y + mix(2.3, 1.3, t));
       camera.position.lerp(v3.set(cx, y, -cs), Math.min(1, dt * 6));
-      camera.lookAt(k.x, k.y + 1.1, -k.s);
+      this.stage.look(k.x, k.y + 1.1, -k.s, Math.min(1, dt * 5));
       this.stage.focus(k.x, k.y, -k.s);
       return;
     }
@@ -522,7 +523,7 @@ export default class Ski {
     const near = smooth(60, 5, k.s - (k.tail ?? -110));
     const j = this.shake * 0.22 + (k.v / 36) ** 2 * 0.012 + near * 0.05;
     camera.position.set(cx + (Math.random() - 0.5) * j, k.y + v.h + (Math.random() - 0.5) * j, -cs);
-    camera.lookAt(k.x + Math.sin(v.a) * 9, k.y + (S.land(k.s + 9, k.x) - S.land(k.s, k.x)) * 0.75 + 0.95, -k.s - 9);
+    this.stage.look(k.x + Math.sin(v.a) * 9, k.y + (S.land(k.s + 9, k.x) - S.land(k.s, k.x)) * 0.75 + 0.95, -k.s - 9, this.follow = Math.min(1, (this.follow || 0) + dt * 1.6));
     camera.rotateZ(-(k.lean || 0) * 0.12);
     camera.fov = this.stage.fov(55 + smooth(12, 36, k.v) * 15, 46);
     if (this.stage.lens) this.stage.lens.out.uniforms.rush.value = this.stage.level > 1 ? smooth(18, 38, k.v) * 0.42 : 0;
@@ -554,8 +555,8 @@ export default class Ski {
 
   hud(gap) {
     const { me, shell, S, set } = this;
-    const near = gap < 45;
-    shell.hud({ score: Math.round(me.v * 3.6), sub: 'קמ״ש', goal: this.end ? '' : `${near ? '<b>' : ''}מפולת ${Math.round(gap)} מ׳${near ? '</b>' : ''} · ${me.got}/${S.gates.length} שערים`, bar: me.s / S.long, others: this.skiers.filter((k) => k.far).map((k) => [k.n, k.s / S.long]) });
+    const near = this.on && gap < 45;
+    shell.hud({ score: this.on ? Math.round(me.v * 3.6) : 0, sub: 'קמ״ש', goal: this.end ? '' : !this.on ? `היכונו · ${S.gates.length} שערים` : `${near ? '<b>' : ''}מפולת ${Math.round(gap)} מ׳${near ? '</b>' : ''} · ${me.got}/${S.gates.length} שערים`, bar: me.s / S.long, others: this.skiers.filter((k) => k.far).map((k) => [k.n, k.s / S.long]) });
     if (near && !this.end && this.stage.clock - this.said > 1.4) { this.said = this.stage.clock; shell.buzz(25); }
     if (!set.solo) shell.board([...this.skiers].sort((a, b) => (b.end ? 1e4 - b.end : b.s) - (a.end ? 1e4 - a.end : a.s)).map((k) => [k.n, k.end ? clock(k.end) : k.lost ? 'במפולת' : `${Math.max(0, Math.floor((k.s / S.long) * 100))}%`]));
   }

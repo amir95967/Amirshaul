@@ -1,6 +1,6 @@
 // The frame around every game: start screen, stages, rooms, results, scores and controls.
 import { byId } from './list.js';
-import { COLOURS, Stage, clamp } from './stage.js';
+import { COLOURS, PALETTE, Stage, able, clamp, dye } from './stage.js';
 import { Table } from './table.js';
 import { Door } from '../game/room.js';
 import { Sound } from '../game/audio.js';
@@ -8,6 +8,7 @@ import { cleanName } from '../game/names.js';
 import { newCode, readCode, SAYS } from '../game/room.js';
 import { resultCard } from '../game/card.js';
 import { every } from '../game/ticker.js';
+import { dropSeat, freeSeat, keepSeat, lastSeat, seatOf } from '../game/seat.js';
 
 const LOADERS = {
   drive: () => import('./games/drive.js'), bowl: () => import('./games/bowl.js'), pool: () => import('./games/pool.js'), golf: () => import('./games/golf.js'), hoops: () => import('./games/hoops.js'),
@@ -17,6 +18,9 @@ const $ = (s) => document.querySelector(s);
 const all = (s) => [...document.querySelectorAll(s)];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const touch = matchMedia('(pointer: coarse)');
+// Fingers rather than a mouse; a window as narrow as a phone counts as well.
+let touched = false;
+const touchy = () => touched || touch.matches || matchMedia('(any-pointer: coarse)').matches || (innerWidth < 700 && innerHeight > innerWidth);
 const ID = document.body.dataset.game.startsWith('%') ? location.pathname.split('/')[2] : document.body.dataset.game;
 const info = byId(ID);
 const store = (key, fallback) => { try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { return { ...fallback }; } };
@@ -61,10 +65,13 @@ class Shell {
     this.drawLevels();
     let part = 0;
     const step = (p) => p.then((v) => { part += 1; $('#play').textContent = `טוען... ${Math.min(99, Math.round((part / 5) * 100))}%`; return v; });
-    try { this.stage = new Stage($('#view')); } catch { $('#menu').hidden = true; $('#hud').hidden = true; $('#sorry').hidden = false; const code = readCode(new URLSearchParams(location.search).get('room')); if (code) { const door = new Door(code, { road: `${ID}/`, flat: true, change: () => {} }); addEventListener('pagehide', () => door.close()); } return; }
-    this.stage.onLost = () => this.pause();
-    this.stage.onSize = () => this.aside();
-    this.aside();
+    const level = await able();
+    try { this.stage = new Stage($('#view'), level, `/race/3/card-${ID}.webp`); } catch { $('#menu').hidden = true; $('#hud').hidden = true; $('#sorry').hidden = false; const code = readCode(new URLSearchParams(location.search).get('room')); if (code) { const door = new Door(code, { road: `${ID}/`, flat: true, change: () => {} }); addEventListener('pagehide', () => door.close()); } return; }
+    this.stage.onLost = () => { if (!this.room) this.pause(); };
+    const fit = () => { this.aside(); document.body.classList.toggle('fingers', touchy()); };
+    this.stage.onSize = fit;
+    addEventListener('touchstart', () => { if (!touched) { touched = true; fit(); } }, { passive: true });
+    fit();
     const letters = Promise.race([Promise.all(['אב', 'AI'].map((t) => document.fonts.load('900 80px NSH', t))), new Promise((ok) => { setTimeout(ok, 2500); })]);
     try {
       const { default: Game } = await step(LOADERS[ID]());
@@ -175,6 +182,7 @@ class Shell {
     $('.way').hidden = !this.game.way;
     if (this.game.way) for (const p of this.set.players) if (!p.me) { const u = el('u'); u.style.background = COLOURS[p.i]; u.dataset.i = p.i; $('.way').append(u); }
     this.makePads(this.game.pads || []);
+    this.rest();
     this.game.begin(this.set);
     this.started = false;
     this.count = performance.now() + (this.game.quick && this.set.solo ? Math.min(wait, 700) : wait);
@@ -201,6 +209,9 @@ class Shell {
   }
 
   /* what a game may ask for */
+  // From one place to another in the blink of an eye.
+  cut() { const f = $('#flash'); f.classList.remove('on', 'dip'); f.getBoundingClientRect(); f.classList.add('dip'); }
+
   hud({ score, sub, goal, bar, others }) {
     const s = this.shown;
     if (score !== undefined && s.score !== score) { s.score = score; $('#score').textContent = typeof score === 'number' ? num(score) : score; }
@@ -234,7 +245,7 @@ class Shell {
 
   hint(text) { $('#hint').hidden = !text; $('#hint svg').style.display = 'none'; if (text) $('#hint p').textContent = text; }
 
-  flash() { const f = $('#flash'); f.classList.remove('on'); f.getBoundingClientRect(); f.classList.add('on'); }
+  flash() { const f = $('#flash'); f.classList.remove('on', 'dip'); f.getBoundingClientRect(); f.classList.add('on'); }
 
   buzz(ms) { navigator.vibrate?.(ms); }
 
@@ -353,6 +364,7 @@ class Shell {
       this.inside = [];
       this.door = new Door(this.code, { road: `${ID}/`, id: this.before(this.code).id, change: (names, up) => { this.inside = names; if (!this.door || $('#r-go').disabled) return; $('#r-say').textContent = names.length ? `בחדר: ${names.join(', ')}. מחכים רק לכם.` : !up ? 'מתחברים לחדר...' : Date.now() - t0 > 7000 ? 'החיבור תקין, אבל המארח לא בחדר כרגע. אפשר להיכנס ולחכות לו.' : 'מחפשים את החדר...'; } });
     }
+    if (joining) freeSeat(`${ID}/`, this.code).then((s) => { if (s && !$('#r-name').value) $('#r-name').value = s.name; }).catch(() => {});
     if (matchMedia('(pointer: fine)').matches) $('#r-name').focus({ preventScroll: true });
   }
 
@@ -375,6 +387,7 @@ class Shell {
       fact: (i, e) => { if (this.set && !this.set.solo) this.game.fact?.(i, e); },
       closed: (why) => this.lost({ full: 'החדר מלא.', kicked: 'המארח הוציא אתכם מהחדר.', shut: 'המארח סגר את החדר.' }[why]),
       news: (t) => this.toast(t),
+      full: () => { $('#r-say').textContent = 'החדר מלא כרגע. בודקים אם מישהו התנתק...'; },
       away: () => this.stage.asleep,
       says: (who, what) => this.talk(who, what),
     }, { cap: this.game.cap || 150 });
@@ -383,7 +396,7 @@ class Shell {
     this.door?.close();
     this.door = null;
     try {
-      await room.enter(name, code, { ...(same ? { id: same } : {}), ...this.before(code) });
+      await room.enter(name, code, { ...(same ? { id: same } : {}), ...(this.code ? await seatOf(`${ID}/`, code, typed && name) : { first: true }) });
       this.code = code;
       this.remember();
       this.address(code);
@@ -400,20 +413,20 @@ class Shell {
   }
 
   // A phone may load the page again when one comes back from another app. Then we return as the same player.
-  before(code) { try { const m = JSON.parse(sessionStorage.getItem(`me-${ID}`)); return m?.code === code ? m : {}; } catch { return {}; } }
+  before(code) { return lastSeat(`${ID}/`, code); }
 
-  remember() { const { room } = this; try { sessionStorage.setItem(`me-${ID}`, JSON.stringify({ code: room.code, id: room.id, since: room.since, name: room.name })); } catch { /* private mode */ } }
+  remember() { const { room } = this; keepSeat(`${ID}/`, room.code, { id: room.id, since: room.since, name: room.name, c: room.slot }); }
 
-  forget() { this.code = ''; try { sessionStorage.removeItem(`me-${ID}`); } catch { /* private mode */ } this.address(''); }
+  forget() { dropSeat(`${ID}/`, this.code); this.code = ''; this.address(''); }
 
   address(code) { const u = new URL(location.href); if (code) u.searchParams.set('room', code); else u.searchParams.delete('room'); history.replaceState(null, '', u); }
 
   get link() { return `${location.origin}/games/${ID}?room=${this.room.code}`; }
 
-  async invite() {
+  async invite(b = $('#r-share')) {
     try {
       if (navigator.share && touch.matches) await navigator.share({ title: info.title, text: info.invite, url: this.link });
-      else { await navigator.clipboard.writeText(this.link); $('#r-share').textContent = 'הקישור הועתק'; setTimeout(() => { $('#r-share').textContent = 'שליחת קישור לחברים'; }, 2500); }
+      else { await navigator.clipboard.writeText(this.link); b.textContent = 'הקישור הועתק'; setTimeout(() => { b.textContent = 'שליחת קישור לחברים'; }, 2500); }
     } catch { /* closed without sharing */ }
   }
 
@@ -425,6 +438,7 @@ class Shell {
 
   goRoom(race, wait) {
     const { room } = this;
+    dye(race.c);
     $('#room').hidden = true;
     $('#board').hidden = true;
     this.set = { level: race.lv, seed: race.seed, solo: false, me: race.m.indexOf(room.id), players: race.names.map((name, i) => ({ i, name, me: race.m[i] === room.id })) };
@@ -445,7 +459,8 @@ class Shell {
     if (race?.done && !this.done) { this.done = true; this.game.hush?.(); }
     if (race && !race.done && this.set && !this.set.solo && this.done) { this.watching(); return; }
     const boss = room.players.find((p) => p.host)?.name || '';
-    const dot = (p) => { const i = el('i'); i.style.background = COLOURS[p.i]; return i; };
+    const dot = (p) => { const i = el('i'); i.style.background = PALETTE[p.c] || COLOURS[p.i]; return i; };
+    if (Date.now() - (this.kept || 0) > 5000) { this.kept = Date.now(); this.remember(); }
     const button = (id, on, off, text) => { $(id).hidden = !on; $(id).disabled = !!off; if (text) $(id).textContent = text; };
     if (race && this.set && !this.set.solo) {
       this.step('r-table');
@@ -461,13 +476,14 @@ class Shell {
       $('#r-rows').replaceChildren(...(race.total || []).map((t) => {
         const r = race.table.find((x) => x.i === t.i);
         const li = el('li', t.id === room.id ? 'me' : '');
-        li.append(el('b', '', String(1 + race.total.filter((x) => x.pts > t.pts).length)), dot(t), el('span', 'who', t.name), el('small', '', r.in ? r.text : r.left ? 'התנתק' : 'לא הספיק'), el('em', '', String(t.pts)), el('small', 'pts', `+${r.pts}`));
+        li.append(el('b', '', String(1 + race.total.filter((x) => x.pts > t.pts).length)), dot({ c: race.c[t.i] }), el('span', 'who', t.name), el('small', '', r.in ? r.text : r.left ? 'התנתק' : 'לא הספיק'), el('em', '', String(t.pts)), el('small', 'pts', `+${r.pts}`));
         return li;
       }));
       const many = room.ready.length > 1;
       const nextName = !race.last && info.levels[race.lv + 1][0];
-      $('#r-more').textContent = !room.up ? 'מתחברים מחדש...' : race.missed ? 'החיבור שלכם נפל באמצע השלב.' : race.cut ? 'החיבור לחברים נפל, אז השלב נסגר כאן.' : !many ? 'כל השאר יצאו מהחדר.' : race.last ? `כל ${info.levels.length} השלבים מאחוריכם.` : `שלב ${race.lv + 2} מתוך ${info.levels.length}, ${nextName}, מתחיל בעוד ${Math.max(0, race.rest ?? room.pace)} שניות.`;
-      button('#r-again', room.hosting, !many, race.last ? 'גביע חדש' : 'השלב הבא');
+      const fresh = room.news && Date.now() - room.news.at < 9000 ? `${room.news.text} ` : '';
+      $('#r-more').textContent = fresh + (!room.up ? 'מתחברים מחדש...' : race.missed ? 'החיבור שלכם נפל באמצע השלב.' : race.cut ? 'החיבור לחברים נפל, אז השלב נסגר כאן.' : !many ? `נשארתם לבד בחדר. קוד החדר: ${room.code}.` : race.last ? `כל ${info.levels.length} השלבים מאחוריכם. כל אחד יכול להתחיל גביע חדש.` : `שלב ${race.lv + 2} מתוך ${info.levels.length}, ${nextName}, מתחיל בעוד ${Math.max(0, race.rest ?? room.pace)} שניות.`);
+      button('#r-again', true, many && room.late, /הועתק/.test($('#r-again').textContent) ? '' : !many ? 'שליחת קישור לחברים' : race.last ? 'גביע חדש' : 'השלב הבא');
       return;
     }
     if ($('#r-wait').hidden) return;
@@ -488,7 +504,7 @@ class Shell {
     const n = room.ready.length;
     const { old, waiting } = room;
     $('#r-hint').textContent = !room.up ? 'מתחברים מחדש...' : old ? `אצל ${old} פתוחה גרסה ישנה של המשחק. צריך לרענן שם את הדף.` : room.late ? 'תיכנסו בשלב הבא.' : room.flat && n < room.size ? 'מישהו פתח את הקישור בדפדפן בלי תמיכה בתלת־ממד, ולכן הוא לא יכול להיכנס. שינסה בכרום, בספארי או באדג׳.' : waiting && n < room.size ? waiting === 1 ? 'מישהו פתח את הקישור ועוד לא לחץ על ״נכנסים לחדר״.' : `${waiting} פתחו את הקישור ועוד לא לחצו על ״נכנסים לחדר״.` : !hosting ? `מחכים ש${boss} יתחיל.` : n > 1 ? 'אתם המארחים. המשחק מתחיל כשתלחצו.' : Date.now() - room.since > 60000 ? 'החיבור שלכם תקין, ועוד אף אחד לא פתח את הקישור. החדר נשאר פתוח.' : 'שלחו את הקישור. אפשר לעבור לוואטסאפ ולחזור, החדר נשאר פתוח.';
-    button('#r-start', hosting, n < 2 || room.late, n < 2 ? 'מתחילים (צריך עוד אחד)' : n < room.size ? `מתחילים עם ${n}` : 'מתחילים');
+    button('#r-start', room.free, n < 2 || room.late, n < 2 ? 'מתחילים (צריך עוד אחד)' : n < room.size ? `מתחילים עם ${n}` : 'מתחילים');
     button('#r-share', room.players.length < room.size);
     $('#r-wait .shut').textContent = hosting ? 'סגירת החדר' : 'יציאה';
   }
@@ -508,10 +524,10 @@ class Shell {
     $('#cam-next').hidden = left.length < 2;
   }
 
-  talk({ name, i, mine }, text) {
+  talk({ name, c, mine }, text) {
     const p = el('p');
     const b = el('b', '', mine ? 'אתם' : name);
-    b.style.color = COLOURS[i];
+    b.style.color = PALETTE[c] || '#fff';
     p.append(b, text);
     $('#talks').append(p);
     while ($('#talks').children.length > 3) $('#talks').firstChild.remove();
@@ -592,7 +608,7 @@ class Shell {
       const undo = this.game.pose?.();
       this.stage.draw();
       const line = `${this.result.ok ? 'עברתי את' : 'הגעתי עד'} שלב ${this.set.level + 1}: ${info.levels[this.set.level][0]}`;
-      const file = new File([await resultCard($('#view'), { score: num(this.result.points), line, note: 'תעקפו אותי?', title: info.title, link: 'amirshaul.online/games' }).finally(() => undo?.())], `${ID}.jpg`, { type: 'image/jpeg' });
+      const file = new File([await resultCard(this.stage.gl.domElement, { score: num(this.result.points), line, note: 'תעקפו אותי?', title: info.title, link: 'amirshaul.online/games' }).finally(() => undo?.())], `${ID}.jpg`, { type: 'image/jpeg' });
       const url = `https://www.amirshaul.online/games/${ID}`;
       const text = `עשיתי ${num(this.result.points)} נקודות ב${info.title}. תעקפו אותי?`;
       if (touch.matches && navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text: `${text} ${url}` }); told.textContent = 'נשלח. עכשיו תורם לנסות.'; } else {
@@ -605,10 +621,13 @@ class Shell {
     b.textContent = label;
   }
 
+  get fingers() { return touchy(); }
+
   /* --------------------------------------------------------- controls -- */
   makePads(list) {
     $('#pads').replaceChildren(...list.map((p) => {
-      const b = el('button', `pad ${p.side || 'r'} ${p.all ? 'all' : ''}`, p.label);
+      const b = el('button', `pad ${p.side || 'r'} ${p.all ? 'all' : ''}${p.arrow ? ' arrow' : ''}`, p.arrow ? '' : p.label);
+      if (p.arrow) { b.setAttribute('aria-label', p.label); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p.arrow < 0 ? 'M15 4l-8 8 8 8' : 'M9 4l8 8-8 8'}" /></svg>`; }
       b.type = 'button';
       b.id = `pad-${p.id}`;
       b.style.setProperty('--px', `${p.x || 0}px`);
@@ -622,6 +641,8 @@ class Shell {
     }));
   }
 
+  label(id, text) { const b = $(`#pad-${id}`); if (b && b.firstChild?.nodeValue !== text) b.firstChild.nodeValue = text; }
+
   gauge(id, v) { const i = $(`#pad-${id} i`); if (i) i.style.transform = `scaleX(${clamp(v, 0, 1)})`; }
 
   // Left and right together: keys, a controller's stick, or a finger held on one side of the screen.
@@ -629,6 +650,8 @@ class Shell {
     let v = this.axis?.[0] || 0;
     if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) v -= 1;
     if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) v += 1;
+    if (this.held.has('left')) v -= 1;
+    if (this.held.has('right')) v += 1;
     if (this.game.sides) for (const t of this.touches.values()) v += t.x < this.stage.W / 2 ? -1 : 1;
     return clamp(v, -1, 1);
   }
@@ -637,6 +660,17 @@ class Shell {
   get stick() {
     for (const t of this.touches.values()) if (t.stick) { const r = 58; const dx = (t.x - t.x0) / r; const dy = (t.y - t.y0) / r; const l = Math.max(1, Math.hypot(dx, dy)); return [dx / l, dy / l]; }
     return null;
+  }
+
+  // With no thumb on it the stick waits in its corner, so that one sees there is one.
+  rest() {
+    const s = $('#stick');
+    if (typeof this.game.stick !== 'string') { s.hidden = true; return; }
+    s.hidden = false;
+    s.classList.add('rest');
+    s.style.left = '';
+    s.style.top = '';
+    s.firstChild.style.transform = '';
   }
 
   pad() {
@@ -668,7 +702,7 @@ class Shell {
       try { view.setPointerCapture(e.pointerId); } catch { /* made up in a test */ }
       const t = { id: e.pointerId, ...spot(e), x0: e.clientX, y0: e.clientY, t0: performance.now(), type: e.pointerType, path: [[e.clientX, e.clientY, performance.now()]] };
       const zone = this.game.stick;
-      if (typeof zone === 'string' && e.pointerType !== 'mouse' && ![...this.touches.values()].some((q) => q.stick) && (zone === 'any' || e.clientX < this.stage.W * 0.45)) { t.stick = true; const s = $('#stick'); s.hidden = false; s.style.left = `${t.x0}px`; s.style.top = `${t.y0}px`; s.firstChild.style.transform = ''; }
+      if (typeof zone === 'string' && (e.pointerType !== 'mouse' || touchy()) && ![...this.touches.values()].some((q) => q.stick) && (zone === 'any' || e.clientX < this.stage.W * 0.45)) { t.stick = true; const s = $('#stick'); s.hidden = false; s.classList.remove('rest'); s.style.left = `${t.x0}px`; s.style.top = `${t.y0}px`; s.firstChild.style.transform = ''; }
       this.touches.set(e.pointerId, t);
       if (!t.stick) this.game.down?.(t);
     });
@@ -682,7 +716,7 @@ class Shell {
       if (t.path.length > 60) t.path.shift();
       if (t.stick) { const s = this.stick; $('#stick').firstChild.style.transform = `translate(${s[0] * 44}px, ${s[1] * 44}px)`; } else this.game.move?.(t);
     });
-    const end = (e) => { const t = this.touches.get(e.pointerId); if (!t) return; this.touches.delete(e.pointerId); if (t.stick) $('#stick').hidden = true; else this.game.up?.(t, e.type === 'pointercancel'); };
+    const end = (e) => { const t = this.touches.get(e.pointerId); if (!t) return; this.touches.delete(e.pointerId); if (t.stick) this.rest(); else this.game.up?.(t, e.type === 'pointercancel'); };
     view.addEventListener('pointerup', end);
     view.addEventListener('pointercancel', end);
     addEventListener('keydown', (e) => {
@@ -701,13 +735,15 @@ class Shell {
     addEventListener('blur', () => this.keys.clear());
     addEventListener('contextmenu', (e) => { if (e.target === view) e.preventDefault(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.mode === 'run' && !this.room) this.pause(); this.sound.stop(); this.game?.hush?.(); } else if (this.mode === 'run' || this.mode === 'watch') this.sound.start(); });
-    addEventListener('pagehide', () => this.room?.close());
+    addEventListener('pagehide', () => { this.was = !!this.room; this.room?.close(); });
+    addEventListener('pageshow', (e) => { if (e.persisted && this.was) location.reload(); });
     // With friends the game goes on while this page is behind another one.
     let behind = 0;
     let unseen = -9999;
     every(100, () => {
       const now = performance.now();
       const { stage } = this;
+      if (!stage) return;
       if (stage.asleep && !stage.still) unseen = now;
       // In a page the browser does not paint, movements of the design would stand still half see-through.
       document.body.classList.toggle('idle', now - unseen < 3500);
@@ -742,7 +778,7 @@ class Shell {
     $('#r-back').addEventListener('click', () => this.openRoom());
     $('#r-join').addEventListener('submit', (e) => { e.preventDefault(); const code = readCode($('#r-key').value); if (!code) { $('#r-no').textContent = 'קוד חדר הוא ספרה וחמש אותיות, למשל 2ABCDE.'; return; } this.code = code; this.openRoom(); });
     $('#r-start').addEventListener('click', () => this.room?.start());
-    $('#r-again').addEventListener('click', () => this.room?.start());
+    $('#r-again').addEventListener('click', () => { if (!this.room) return; if (this.room.ready.length < 2) this.invite($('#r-again')); else this.room.start(); });
     $('#r-share').addEventListener('click', () => this.invite());
     $('#r-copy').addEventListener('click', () => this.copy());
     $('#r-leave').addEventListener('click', () => this.leave());
